@@ -1,0 +1,260 @@
+import React, { useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { CheckCircle2, Download, RotateCcw, Trash2, Upload } from 'lucide-react';
+import { useAtlas, type EncounterStatus } from '../context/AtlasContext';
+import { cn, getLevelCapForMode, slugRoute } from '../lib/utils';
+import { ModePill, PokemonSprite } from '../components/ui';
+
+export const TrackerPage: React.FC = () => {
+  const {
+    data,
+    mode,
+    tracker,
+    setRunMeta,
+    toggleCapCleared,
+    setEncounterLog,
+    importTracker,
+    resetTracker,
+  } = useAtlas();
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+
+  if (!data) return null;
+
+  const totalCaps = data.guides.levelCaps.length;
+  const totalTms = data.itemsGuide.tms.length;
+  const totalMegas = data.itemsGuide.megaStones.length;
+  const encounterEntries = Object.entries(tracker.encounters).sort(([a], [b]) => a.localeCompare(b));
+  const deadCount = encounterEntries.filter(([, e]) => e.status === 'dead').length;
+  const aliveCount = encounterEntries.filter(([, e]) => e.status === 'caught' || e.status === 'alive' || e.status === 'boxed').length;
+
+  const exportJson = () => {
+    const blob = new Blob([JSON.stringify(tracker, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${tracker.runName.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'radical-red-run'}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleImport = (file?: File | null) => {
+    if (!file) return;
+    file.text().then((txt) => {
+      const ok = importTracker(txt);
+      setMsg(ok ? 'Run imported successfully!' : 'Invalid JSON file.');
+      setTimeout(() => setMsg(null), 2500);
+    });
+  };
+
+  const statusColors: Record<EncounterStatus, string> = {
+    caught: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border-emerald-500/30',
+    alive: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border-emerald-500/30',
+    boxed: 'bg-sky-500/15 text-sky-600 dark:text-sky-300 border-sky-500/30',
+    dead: 'bg-red-500/15 text-red-600 dark:text-red-400 border-red-500/30',
+    missed: 'bg-slate-500/15 text-slate-600 dark:text-slate-300 border-slate-500/30',
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <div className="flex items-center gap-2 mb-1">
+            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">Run / Nuzlocke Tracker</h1>
+            <ModePill mode={mode} />
+          </div>
+          <p className="text-sm text-[var(--text-secondary)]">
+            Saved automatically in your browser&rsquo;s <code className="font-mono-num">localStorage</code>. Export JSON anytime for backup.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={exportJson}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold surface hover:border-[var(--border-strong)] cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5" /> Export JSON
+          </button>
+          <button
+            type="button"
+            onClick={() => fileRef.current?.click()}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold surface hover:border-[var(--border-strong)] cursor-pointer"
+          >
+            <Upload className="w-3.5 h-3.5" /> Import
+          </button>
+          <input ref={fileRef} type="file" accept=".json" className="hidden" onChange={(e) => handleImport(e.target.files?.[0])} />
+          <button
+            type="button"
+            onClick={() => {
+              if (window.confirm('Reset all run tracker data?')) resetTracker();
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-red-500/10 text-red-500 border border-red-500/30 hover:bg-red-500/20 cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5" /> Reset
+          </button>
+        </div>
+      </div>
+
+      {msg && (
+        <div className="px-4 py-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+          {msg}
+        </div>
+      )}
+
+      {/* Run Meta + Stats */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div className="surface rounded-2xl p-5 space-y-3">
+          <label className="block space-y-1">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">Run Name</span>
+            <input
+              value={tracker.runName}
+              onChange={(e) => setRunMeta({ runName: e.target.value })}
+              className="w-full px-3 py-2 rounded-lg bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] text-sm font-semibold outline-none focus:border-[var(--accent)]"
+            />
+          </label>
+          <label className="block space-y-1">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">Starter Chosen</span>
+            <input
+              value={tracker.starter}
+              onChange={(e) => setRunMeta({ starter: e.target.value })}
+              placeholder="e.g. Mudkip, Sprigatito..."
+              className="w-full px-3 py-2 rounded-lg bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] text-sm outline-none focus:border-[var(--accent)]"
+            />
+          </label>
+        </div>
+
+        <div className="lg:col-span-2 grid grid-cols-2 sm:grid-cols-4 gap-3">
+          {[
+            { label: 'Level Caps', val: `${tracker.capsCleared.length}/${totalCaps}`, pct: (tracker.capsCleared.length / totalCaps) * 100, color: 'bg-[var(--accent)]' },
+            { label: 'Bosses Beaten', val: String(tracker.bossesBeaten.length), pct: Math.min(100, (tracker.bossesBeaten.length / 40) * 100), color: 'bg-amber-500' },
+            { label: 'TMs Collected', val: `${tracker.tmsCollected.length}/${totalTms}`, pct: (tracker.tmsCollected.length / totalTms) * 100, color: 'bg-sky-500' },
+            { label: 'Mega Stones', val: `${tracker.megaStonesCollected.length}/${totalMegas}`, pct: (tracker.megaStonesCollected.length / totalMegas) * 100, color: 'bg-emerald-500' },
+          ].map((stat) => (
+            <div key={stat.label} className="surface rounded-2xl p-4 flex flex-col justify-between gap-2">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">{stat.label}</div>
+              <div className="font-mono-num text-2xl font-extrabold">{stat.val}</div>
+              <div className="h-1.5 rounded-full bg-[var(--bg-surface-2)] overflow-hidden">
+                <div className={`h-full rounded-full ${stat.color}`} style={{ width: `${Math.round(stat.pct)}%` }} />
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Milestones */}
+      <section className="surface rounded-2xl p-5 space-y-3">
+        <h2 className="font-bold text-base">Progression &amp; Level Cap Checklist</h2>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+          {data.guides.levelCaps.map((c) => {
+            const done = tracker.capsCleared.includes(c.id);
+            return (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => toggleCapCleared(c.id)}
+                className={cn(
+                  'flex items-center justify-between gap-2 p-3 rounded-xl border text-left transition cursor-pointer',
+                  done
+                    ? 'bg-emerald-500/10 border-emerald-500/40'
+                    : 'bg-[var(--bg-surface-2)] border-[var(--border-subtle)] hover:bg-[var(--bg-surface-hover)]',
+                )}
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <CheckCircle2 className={cn('w-4 h-4 shrink-0', done ? 'text-emerald-500' : 'text-[var(--text-muted)]')} />
+                  <span className="text-xs font-semibold truncate">{c.milestone}</span>
+                </div>
+                <span className="font-mono-num text-xs font-bold text-[var(--accent)] shrink-0">
+                  Lv. {getLevelCapForMode(c, mode)}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Encounter Log */}
+      <section className="surface rounded-2xl p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="font-bold text-base">Route Encounters ({encounterEntries.length})</h2>
+            <p className="text-xs text-[var(--text-muted)]">
+              {aliveCount} alive/boxed · {deadCount} fainted. Log encounters from any{' '}
+              <Link to="/locations" className="text-[var(--accent)] font-semibold hover:underline">Location page</Link>.
+            </p>
+          </div>
+        </div>
+
+        {encounterEntries.length === 0 ? (
+          <div className="surface-2 rounded-xl py-10 text-center text-xs text-[var(--text-muted)]">
+            No encounters logged yet. Open any route in <Link to="/locations" className="text-[var(--accent)] font-semibold hover:underline">Locations</Link> to log your catch!
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-[var(--border-subtle)] text-[var(--text-muted)] uppercase tracking-wider">
+                  <th className="py-2 pr-4">Location</th>
+                  <th className="py-2 pr-4">Pokémon</th>
+                  <th className="py-2 pr-4">Nickname</th>
+                  <th className="py-2 pr-4">Status</th>
+                  <th className="py-2 w-10" />
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--border-subtle)]">
+                {encounterEntries.map(([loc, log]) => {
+                  const sp = log.speciesId != null ? data.speciesById[log.speciesId] : undefined;
+                  return (
+                    <tr key={loc}>
+                      <td className="py-2 pr-4 font-semibold">
+                        <Link to={`/locations/${slugRoute(loc)}`} className="text-[var(--accent)] hover:underline">
+                          {loc}
+                        </Link>
+                      </td>
+                      <td className="py-2 pr-4">
+                        <Link to={sp ? `/pokedex/${sp.id}` : '#'} className="inline-flex items-center gap-2 font-bold">
+                          <PokemonSprite species={sp} alt={log.pokemon} size={28} />
+                          {log.pokemon}
+                        </Link>
+                      </td>
+                      <td className="py-2 pr-4">
+                        <input
+                          value={log.nickname || ''}
+                          onChange={(e) => setEncounterLog(loc, { ...log, nickname: e.target.value })}
+                          placeholder="Nickname..."
+                          className="px-2 py-1 rounded bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] text-xs w-32"
+                        />
+                      </td>
+                      <td className="py-2 pr-4">
+                        <select
+                          value={log.status}
+                          onChange={(e) => setEncounterLog(loc, { ...log, status: e.target.value as EncounterStatus })}
+                          className={cn('px-2 py-1 rounded border text-xs font-semibold capitalize', statusColors[log.status])}
+                        >
+                          <option value="caught">Caught</option>
+                          <option value="alive">Alive</option>
+                          <option value="boxed">Boxed</option>
+                          <option value="dead">Dead</option>
+                          <option value="missed">Missed</option>
+                        </select>
+                      </td>
+                      <td className="py-2 text-right">
+                        <button
+                          type="button"
+                          onClick={() => setEncounterLog(loc, null)}
+                          className="p-1 text-[var(--text-muted)] hover:text-red-500 cursor-pointer"
+                          title="Remove encounter"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+};

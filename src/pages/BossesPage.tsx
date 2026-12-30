@@ -1,0 +1,377 @@
+import React, { useMemo, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import { ArrowLeft, Check, CheckCircle2, Copy, ShieldAlert, Sparkles } from 'lucide-react';
+import { useAtlas } from '../context/AtlasContext';
+import type { BossBattle } from '../types';
+import { bossToShowdownPaste, cn, getLevelCapForMode, normalizeText } from '../lib/utils';
+import { ItemSprite, PokemonSprite, SpoilerGate, SplitBadge, TypeBadge } from '../components/ui';
+
+const CATEGORIES = [
+  'All',
+  'Kanto Leaders',
+  'Kanto Rematch',
+  'Johto Leaders',
+  'Rivals',
+  'Team Rocket',
+  'Mini Bosses',
+  'Optional Bosses',
+  'Indigo League',
+  'Postgame',
+];
+
+const BossTeamCard: React.FC<{ boss: BossBattle; expanded?: boolean }> = ({ boss, expanded = false }) => {
+  const { data, mode, hideSpoilers, revealedSpoilers, revealSpoiler, tracker, toggleBossBeaten } = useAtlas();
+  const [copied, setCopied] = useState(false);
+
+  if (!data) return null;
+
+  const isBeaten = tracker.bossesBeaten.includes(boss.id);
+  const isHidden = hideSpoilers && boss.spoiler && !revealedSpoilers.has(boss.id);
+
+  const handleCopy = () => {
+    navigator.clipboard.writeText(bossToShowdownPaste(boss)).catch(() => {});
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1600);
+  };
+
+  return (
+    <article
+      className={cn(
+        'surface rounded-2xl overflow-hidden transition',
+        isBeaten && 'border-emerald-500/50',
+      )}
+    >
+      <div className="p-4 sm:p-5 border-b border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0 space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-[var(--bg-surface-2)] text-[var(--text-secondary)] border border-[var(--border-subtle)]">
+              {boss.category}
+            </span>
+            <span
+              className={cn(
+                'px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider border',
+                boss.mode === 'hardcore'
+                  ? 'bg-red-500/15 text-red-600 dark:text-red-400 border-red-500/30'
+                  : 'bg-sky-500/15 text-sky-600 dark:text-sky-400 border-sky-500/30',
+              )}
+            >
+              {boss.mode}
+            </span>
+            {boss.spoiler && (
+              <span className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">
+                Spoiler
+              </span>
+            )}
+          </div>
+          <h2 className="text-lg font-extrabold text-[var(--text-primary)] leading-tight">
+            {expanded ? (
+              boss.displayName
+            ) : (
+              <Link to={`/bosses/${boss.id}`} className="hover:text-[var(--accent)] transition">
+                {boss.displayName}
+              </Link>
+            )}
+          </h2>
+          {(boss.subtitle || boss.battleEffect) && (
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              {boss.subtitle && <span className="text-[var(--text-secondary)] font-medium">{boss.subtitle}</span>}
+              {boss.battleEffect && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-red-500/10 text-red-600 dark:text-red-400 border border-red-500/25 font-semibold text-[11px]">
+                  <ShieldAlert className="w-3 h-3" /> {boss.battleEffect}
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={handleCopy}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-[var(--bg-surface-2)] hover:bg-[var(--bg-surface-hover)] border border-[var(--border-subtle)] text-[var(--text-secondary)] transition cursor-pointer"
+            title="Copy team in Showdown format"
+          >
+            {copied ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+            {copied ? 'Copied' : 'Showdown'}
+          </button>
+          <button
+            type="button"
+            onClick={() => toggleBossBeaten(boss.id)}
+            className={cn(
+              'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer',
+              isBeaten
+                ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/40'
+                : 'bg-[var(--bg-surface-2)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:bg-[var(--bg-surface-hover)]',
+            )}
+          >
+            <CheckCircle2 className="w-3.5 h-3.5" />
+            {isBeaten ? 'Beaten' : 'Mark Beaten'}
+          </button>
+        </div>
+      </div>
+
+      <SpoilerGate
+        id={boss.id}
+        hidden={isHidden}
+        label={`${boss.category} Team Spoiler`}
+        onReveal={() => revealSpoiler(boss.id)}
+      >
+        <div className="p-4 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+          {boss.team.map((mon, idx) => {
+            const sp = mon.speciesId != null ? data.speciesById[mon.speciesId] : undefined;
+            const evEntries = Object.entries(mon.evs).filter(([, v]) => v > 0);
+            return (
+              <div
+                key={`${mon.speciesName}-${idx}`}
+                className="surface-2 rounded-xl p-3.5 space-y-2.5 flex flex-col"
+              >
+                <div className="flex items-start gap-3">
+                  <Link
+                    to={sp ? `/pokedex/${sp.id}` : '#'}
+                    className="p-1 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] shrink-0 hover:border-[var(--accent)] transition"
+                  >
+                    <PokemonSprite species={sp} alt={mon.speciesName} size={52} />
+                  </Link>
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <Link
+                        to={sp ? `/pokedex/${sp.id}` : '#'}
+                        className="font-bold text-sm text-[var(--text-primary)] hover:text-[var(--accent)] truncate transition"
+                      >
+                        {mon.speciesName}
+                      </Link>
+                      <span className="font-mono-num text-xs font-bold text-[var(--accent)] shrink-0">
+                        {mon.level.toLowerCase().includes('lv') || mon.level.toLowerCase().includes('high') ? mon.level : `Lv. ${mon.level}`}
+                      </span>
+                    </div>
+                    {sp && (
+                      <div className="flex gap-1 flex-wrap">
+                        {sp.types.map((tid) => (
+                          <TypeBadge key={tid} type={data.typesById[tid]} size="xs" />
+                        ))}
+                      </div>
+                    )}
+                    <div className="text-[11px] text-[var(--text-secondary)] flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                      <span>{mon.nature}</span>
+                      <span>·</span>
+                      {mon.abilityId ? (
+                        <Link to={`/abilities/${mon.abilityId}`} className="font-medium hover:text-[var(--accent)] hover:underline">
+                          {mon.ability}
+                        </Link>
+                      ) : (
+                        <span>{mon.ability}</span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {mon.item && (
+                  <div className="flex items-center gap-1.5 text-xs px-2 py-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)]">
+                    <ItemSprite name={mon.item} size={16} />
+                    <Link
+                      to={`/items?q=${encodeURIComponent(mon.item)}`}
+                      className="font-medium text-[var(--text-primary)] hover:text-[var(--accent)] truncate"
+                    >
+                      @ {mon.item}
+                    </Link>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 gap-1 pt-0.5">
+                  {mon.moves.map((mvName, mi) => {
+                    const mid = mon.moveIds[mi];
+                    const mv = mid != null ? data.movesById[mid] : undefined;
+                    return (
+                      <Link
+                        key={`${mvName}-${mi}`}
+                        to={mv ? `/moves/${mv.id}` : '#'}
+                        className="flex items-center justify-between gap-2 px-2 py-1 rounded-md bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-hover)] border border-[var(--border-subtle)] text-xs transition"
+                      >
+                        <span className="font-medium truncate">{mvName}</span>
+                        <span className="flex items-center gap-1 shrink-0">
+                          {mv && <TypeBadge type={data.typesById[mv.type]} size="xs" />}
+                          {mv && <SplitBadge split={mv.split} />}
+                        </span>
+                      </Link>
+                    );
+                  })}
+                </div>
+
+                <div className="pt-1 border-t border-[var(--border-subtle)] mt-auto flex flex-wrap items-center justify-between gap-1 text-[10px] font-mono-num text-[var(--text-muted)]">
+                  <span>
+                    {evEntries.length
+                      ? `EVs: ${evEntries.map(([k, v]) => `${v} ${k.toUpperCase()}`).join(' / ')}`
+                      : mode === 'hardcore'
+                        ? 'Min Grinding (0 EVs)'
+                        : 'No EVs listed'}
+                  </span>
+                  {mon.speedStat && (
+                    <span className="font-bold text-[var(--text-secondary)]">
+                      Spe {mon.speedStat}
+                      {mon.extraSpeed ? ` · ${mon.extraSpeed}` : ''}
+                    </span>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </SpoilerGate>
+    </article>
+  );
+};
+
+export const BossesPage: React.FC = () => {
+  const { id } = useParams<{ id: string }>();
+  const { data, mode } = useAtlas();
+  const [category, setCategory] = useState('All');
+  const [query, setQuery] = useState('');
+  const [modeOverride, setModeOverride] = useState<'auto' | 'default' | 'hardcore'>('auto');
+  const [limit, setLimit] = useState(24);
+
+  const activeBossMode: 'default' | 'hardcore' =
+    modeOverride === 'auto' ? (mode === 'hardcore' ? 'hardcore' : 'default') : modeOverride;
+
+  const filtered = useMemo(() => {
+    if (!data) return [];
+    const q = normalizeText(query);
+    return data.bosses.filter((b) => {
+      if (b.mode !== activeBossMode) return false;
+      if (category !== 'All' && b.category !== category) return false;
+      if (q) {
+        const hit =
+          normalizeText(b.displayName).includes(q) ||
+          normalizeText(b.category).includes(q) ||
+          (b.subtitle && normalizeText(b.subtitle).includes(q)) ||
+          b.team.some((m) => normalizeText(m.speciesName).includes(q));
+        if (!hit) return false;
+      }
+      return true;
+    });
+  }, [data, activeBossMode, category, query]);
+
+  if (!data) return null;
+
+  if (id) {
+    const boss = data.bosses.find((b) => b.id === id);
+    if (!boss) {
+      return (
+        <div className="surface rounded-2xl p-10 text-center space-y-3">
+          <p className="text-[var(--text-muted)]">Boss battle not found.</p>
+          <Link to="/bosses" className="text-sm font-semibold text-[var(--accent)] hover:underline">
+            ← Back to Bosses
+          </Link>
+        </div>
+      );
+    }
+    const alt = data.bosses.find(
+      (b) => b.mode !== boss.mode && b.category === boss.category && b.displayName === boss.displayName && (b.subtitle || '') === (boss.subtitle || ''),
+    );
+    return (
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <Link to="/bosses" className="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--text-muted)] hover:text-[var(--accent)] transition">
+            <ArrowLeft className="w-4 h-4" /> Back to Bosses
+          </Link>
+          {alt && (
+            <Link
+              to={`/bosses/${alt.id}`}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold surface hover:border-[var(--border-strong)]"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-[var(--accent)]" />
+              Switch to {alt.mode === 'hardcore' ? 'Hardcore' : 'Default'} Version
+            </Link>
+          )}
+        </div>
+        <BossTeamCard boss={boss} expanded />
+      </div>
+    );
+  }
+
+  const shown = filtered.slice(0, limit);
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">Boss Guide</h1>
+          <p className="text-sm text-[var(--text-secondary)]">
+            Showing {filtered.length} {activeBossMode === 'hardcore' ? 'Hardcore' : 'Default'} Mode boss battles.
+            First Gym Cap: <strong className="font-mono-num">Lv. {getLevelCapForMode(data.guides.levelCaps[0], mode)}</strong>.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-1 p-1 rounded-xl surface-2">
+          {(['auto', 'default', 'hardcore'] as const).map((m) => (
+            <button
+              key={m}
+              type="button"
+              onClick={() => setModeOverride(m)}
+              className={cn(
+                'px-3 py-1.5 rounded-lg text-xs font-semibold capitalize transition cursor-pointer',
+                modeOverride === m ? 'bg-[var(--accent)] text-white' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)]',
+              )}
+            >
+              {m === 'auto' ? `Follow Mode (${activeBossMode})` : m}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="surface rounded-xl p-4 space-y-3">
+        <input
+          value={query}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setLimit(24);
+          }}
+          placeholder="Search boss name, city, or Pokémon on their team..."
+          className="w-full px-3.5 py-2 rounded-lg bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] text-sm outline-none focus:border-[var(--accent)]"
+        />
+        <div className="flex flex-wrap gap-1.5">
+          {CATEGORIES.map((c) => (
+            <button
+              key={c}
+              type="button"
+              onClick={() => {
+                setCategory(c);
+                setLimit(24);
+              }}
+              className={cn(
+                'px-3 py-1 rounded-lg text-xs font-semibold border transition cursor-pointer',
+                category === c
+                  ? 'bg-[var(--accent)] text-white border-[var(--accent)]'
+                  : 'bg-[var(--bg-surface-2)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:bg-[var(--bg-surface-hover)]',
+              )}
+            >
+              {c}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="space-y-4">
+        {shown.map((boss) => (
+          <BossTeamCard key={boss.id} boss={boss} />
+        ))}
+        {shown.length === 0 && (
+          <div className="surface rounded-xl py-16 text-center text-sm text-[var(--text-muted)]">
+            No bosses match your search.
+          </div>
+        )}
+      </div>
+
+      {filtered.length > limit && (
+        <div className="flex justify-center">
+          <button
+            type="button"
+            onClick={() => setLimit((l) => l + 24)}
+            className="px-5 py-2.5 rounded-xl surface hover:border-[var(--border-strong)] text-sm font-semibold cursor-pointer"
+          >
+            Load more ({filtered.length - limit} remaining)
+          </button>
+        </div>
+      )}
+    </div>
+  );
+};

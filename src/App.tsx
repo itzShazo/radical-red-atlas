@@ -1,0 +1,82 @@
+import React, { useEffect } from 'react';
+import { HashRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { Loader2 } from 'lucide-react';
+import { AtlasProvider, useAtlas } from './context/AtlasContext';
+import { Layout } from './components/Layout';
+import { HomePage } from './pages/HomePage';
+import { PokedexPage } from './pages/PokedexPage';
+import { PokemonDetailPage } from './pages/PokemonDetailPage';
+import { BossesPage } from './pages/BossesPage';
+import { LocationsPage } from './pages/LocationsPage';
+import { ItemsPage } from './pages/ItemsPage';
+import { AbilityDetailPage, MoveDetailPage, MovesAbilitiesPage } from './pages/MovesAbilitiesPage';
+import { WonderEggsPage } from './pages/WonderEggsPage';
+import { GuidesPage } from './pages/GuidesPage';
+import { TrackerPage } from './pages/TrackerPage';
+
+const ScrollToTop: React.FC = () => {
+  const { pathname } = useLocation();
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+  }, [pathname]);
+  return null;
+};
+
+const AppRoutes: React.FC = () => {
+  const { loading, error } = useAtlas();
+
+  if (loading) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-[var(--bg-page)] text-[var(--text-primary)]">
+        <Loader2 className="w-8 h-8 animate-spin text-[var(--accent)]" />
+        <p className="text-sm font-medium text-[var(--text-secondary)]">Loading Radical Red v4.1 Atlas...</p>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[var(--bg-page)] p-6">
+        <div className="surface rounded-2xl p-6 max-w-md text-center space-y-2">
+          <h1 className="text-lg font-bold text-red-500">Failed to load Atlas data</h1>
+          <p className="text-xs text-[var(--text-secondary)]">{error}</p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <Layout>
+      <Routes>
+        <Route path="/" element={<HomePage />} />
+        <Route path="/pokedex" element={<PokedexPage />} />
+        <Route path="/pokedex/:id" element={<PokemonDetailPage />} />
+        <Route path="/bosses" element={<BossesPage />} />
+        <Route path="/bosses/:id" element={<BossesPage />} />
+        <Route path="/locations" element={<LocationsPage />} />
+        <Route path="/locations/:name" element={<LocationsPage />} />
+        <Route path="/items" element={<ItemsPage />} />
+        <Route path="/moves" element={<MovesAbilitiesPage />} />
+        <Route path="/moves/:id" element={<MoveDetailPage />} />
+        <Route path="/abilities/:id" element={<AbilityDetailPage />} />
+        <Route path="/eggs" element={<WonderEggsPage />} />
+        <Route path="/guides" element={<GuidesPage />} />
+        <Route path="/tracker" element={<TrackerPage />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </Layout>
+  );
+};
+
+export function App() {
+  return (
+    <AtlasProvider>
+      <HashRouter>
+        <ScrollToTop />
+        <AppRoutes />
+      </HashRouter>
+    </AtlasProvider>
+  );
+}
+
+export default App;
