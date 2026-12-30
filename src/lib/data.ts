@@ -158,7 +158,7 @@ export function getCrossRefs(data: AtlasDataset): CrossRefs {
         arr.push({ boss, speciesName: mon.speciesName, speciesId: mon.speciesId });
       }
       if (mon.item) {
-        const key = mon.item.toLowerCase();
+        const key = mon.item.toLowerCase().replace(/\s+x\d+$/i, '').trim();
         let arr = bossesByItem.get(key);
         if (!arr) bossesByItem.set(key, (arr = []));
         arr.push({ boss, speciesName: mon.speciesName, speciesId: mon.speciesId });

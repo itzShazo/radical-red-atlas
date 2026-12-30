@@ -27,6 +27,7 @@ export interface MoveEntry {
 export interface AbilityEntry {
   id: number;
   name: string;
+  aliases?: string[];
   description: string;
   restrictedStatus?: 'banned' | 'changed';
   restrictedReplacement?: string;
@@ -180,6 +181,7 @@ export interface LevelCap {
 export interface RestrictionsData {
   generalChanges: string[];
   abilityChanges: { banned: string; replacement: string }[];
+  pokemonAbilityChanges?: { target: string; replacement: string }[];
   bannedAbilities: string[];
   bannedMoves: { category: string; moves: string[] }[];
   bannedPokemon: string[];

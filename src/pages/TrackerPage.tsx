@@ -17,16 +17,24 @@ export const TrackerPage: React.FC = () => {
     resetTracker,
   } = useAtlas();
   const fileRef = useRef<HTMLInputElement>(null);
-  const [msg, setMsg] = useState<string | null>(null);
+  const [msg, setMsg] = useState<{ text: string; kind: 'success' | 'error' } | null>(null);
 
   if (!data) return null;
 
+  const activeBossMode = mode === 'hardcore' ? 'hardcore' : 'default';
   const totalCaps = data.guides.levelCaps.length;
+  const totalBosses = data.bosses.filter((b) => b.mode === activeBossMode).length;
   const totalTms = data.itemsGuide.tms.length;
   const totalMegas = data.itemsGuide.megaStones.length;
   const encounterEntries = Object.entries(tracker.encounters).sort(([a], [b]) => a.localeCompare(b));
   const deadCount = encounterEntries.filter(([, e]) => e.status === 'dead').length;
-  const aliveCount = encounterEntries.filter(([, e]) => e.status === 'caught' || e.status === 'alive' || e.status === 'boxed').length;
+  const boxedCount = encounterEntries.filter(([, e]) => e.status === 'boxed').length;
+  const activeCount = encounterEntries.filter(([, e]) => e.status === 'caught' || e.status === 'alive').length;
+
+  const showMsg = (text: string, kind: 'success' | 'error') => {
+    setMsg({ text, kind });
+    window.setTimeout(() => setMsg(null), 2600);
+  };
 
   const exportJson = () => {
     const blob = new Blob([JSON.stringify(tracker, null, 2)], { type: 'application/json' });
@@ -40,17 +48,21 @@ export const TrackerPage: React.FC = () => {
 
   const handleImport = (file?: File | null) => {
     if (!file) return;
-    file.text().then((txt) => {
-      const ok = importTracker(txt);
-      setMsg(ok ? 'Run imported successfully!' : 'Invalid JSON file.');
-      setTimeout(() => setMsg(null), 2500);
-    });
+    file
+      .text()
+      .then((txt) => {
+        const ok = importTracker(txt);
+        showMsg(ok ? 'Run imported successfully!' : 'Invalid tracker JSON file.', ok ? 'success' : 'error');
+      })
+      .catch(() => {
+        showMsg('Failed to read file.', 'error');
+      });
   };
 
   const statusColors: Record<EncounterStatus, string> = {
-    caught: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border-emerald-500/30',
-    alive: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border-emerald-500/30',
-    boxed: 'bg-sky-500/15 text-sky-600 dark:text-sky-300 border-sky-500/30',
+    caught: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30',
+    alive: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30',
+    boxed: 'bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/30',
     dead: 'bg-red-500/15 text-red-600 dark:text-red-400 border-red-500/30',
     missed: 'bg-slate-500/15 text-slate-600 dark:text-slate-300 border-slate-500/30',
   };
@@ -82,7 +94,16 @@ export const TrackerPage: React.FC = () => {
           >
             <Upload className="w-3.5 h-3.5" /> Import
           </button>
-          <input ref={fileRef} type="file" accept=".json" className="hidden" onChange={(e) => handleImport(e.target.files?.[0])} />
+          <input
+            ref={fileRef}
+            type="file"
+            accept=".json"
+            className="hidden"
+            onChange={(e) => {
+              handleImport(e.target.files?.[0]);
+              e.target.value = '';
+            }}
+          />
           <button
             type="button"
             onClick={() => {
@@ -96,12 +117,18 @@ export const TrackerPage: React.FC = () => {
       </div>
 
       {msg && (
-        <div className="px-4 py-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
-          {msg}
+        <div
+          className={cn(
+            'px-4 py-2.5 rounded-xl border text-xs font-semibold',
+            msg.kind === 'error'
+              ? 'bg-red-500/15 border-red-500/30 text-red-600 dark:text-red-400'
+              : 'bg-emerald-500/15 border-emerald-500/30 text-emerald-700 dark:text-emerald-300',
+          )}
+        >
+          {msg.text}
         </div>
       )}
 
-      {/* Run Meta + Stats */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <div className="surface rounded-2xl p-5 space-y-3">
           <label className="block space-y-1">
@@ -125,23 +152,26 @@ export const TrackerPage: React.FC = () => {
 
         <div className="lg:col-span-2 grid grid-cols-2 sm:grid-cols-4 gap-3">
           {[
-            { label: 'Level Caps', val: `${tracker.capsCleared.length}/${totalCaps}`, pct: (tracker.capsCleared.length / totalCaps) * 100, color: 'bg-[var(--accent)]' },
-            { label: 'Bosses Beaten', val: String(tracker.bossesBeaten.length), pct: Math.min(100, (tracker.bossesBeaten.length / 40) * 100), color: 'bg-amber-500' },
-            { label: 'TMs Collected', val: `${tracker.tmsCollected.length}/${totalTms}`, pct: (tracker.tmsCollected.length / totalTms) * 100, color: 'bg-sky-500' },
-            { label: 'Mega Stones', val: `${tracker.megaStonesCollected.length}/${totalMegas}`, pct: (tracker.megaStonesCollected.length / totalMegas) * 100, color: 'bg-emerald-500' },
+            { label: 'Level Caps', val: `${tracker.capsCleared.length}/${totalCaps}`, pct: (tracker.capsCleared.length / Math.max(1, totalCaps)) * 100, color: 'bg-[var(--accent)]', to: '/guides?tab=caps' },
+            { label: 'Bosses Beaten', val: `${tracker.bossesBeaten.length}/${totalBosses}`, pct: (tracker.bossesBeaten.length / Math.max(1, totalBosses)) * 100, color: 'bg-amber-500', to: '/bosses' },
+            { label: 'TMs Collected', val: `${tracker.tmsCollected.length}/${totalTms}`, pct: (tracker.tmsCollected.length / Math.max(1, totalTms)) * 100, color: 'bg-sky-500', to: '/items?tab=tms' },
+            { label: 'Mega Stones', val: `${tracker.megaStonesCollected.length}/${totalMegas}`, pct: (tracker.megaStonesCollected.length / Math.max(1, totalMegas)) * 100, color: 'bg-emerald-500', to: '/items?tab=mega' },
           ].map((stat) => (
-            <div key={stat.label} className="surface rounded-2xl p-4 flex flex-col justify-between gap-2">
+            <Link
+              key={stat.label}
+              to={stat.to}
+              className="surface rounded-2xl p-4 flex flex-col justify-between gap-2 hover:border-[var(--border-strong)] transition"
+            >
               <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">{stat.label}</div>
-              <div className="font-mono-num text-2xl font-extrabold">{stat.val}</div>
+              <div className="font-mono-num text-xl sm:text-2xl font-extrabold">{stat.val}</div>
               <div className="h-1.5 rounded-full bg-[var(--bg-surface-2)] overflow-hidden">
-                <div className={`h-full rounded-full ${stat.color}`} style={{ width: `${Math.round(stat.pct)}%` }} />
+                <div className={`h-full rounded-full ${stat.color}`} style={{ width: `${Math.min(100, Math.round(stat.pct))}%` }} />
               </div>
-            </div>
+            </Link>
           ))}
         </div>
       </div>
 
-      {/* Milestones */}
       <section className="surface rounded-2xl p-5 space-y-3">
         <h2 className="font-bold text-base">Progression &amp; Level Cap Checklist</h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
@@ -172,13 +202,12 @@ export const TrackerPage: React.FC = () => {
         </div>
       </section>
 
-      {/* Encounter Log */}
       <section className="surface rounded-2xl p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="font-bold text-base">Route Encounters ({encounterEntries.length})</h2>
             <p className="text-xs text-[var(--text-muted)]">
-              {aliveCount} alive/boxed · {deadCount} fainted. Log encounters from any{' '}
+              {activeCount} active · {boxedCount} boxed · {deadCount} fainted. Log encounters from any{' '}
               <Link to="/locations" className="text-[var(--accent)] font-semibold hover:underline">Location page</Link>.
             </p>
           </div>
@@ -211,16 +240,21 @@ export const TrackerPage: React.FC = () => {
                         </Link>
                       </td>
                       <td className="py-2 pr-4">
-                        <Link to={sp ? `/pokedex/${sp.id}` : '#'} className="inline-flex items-center gap-2 font-bold">
-                          <PokemonSprite species={sp} alt={log.pokemon} size={28} />
-                          {log.pokemon}
-                        </Link>
+                        {sp ? (
+                          <Link to={`/pokedex/${sp.id}`} className="inline-flex items-center gap-2 font-bold hover:text-[var(--accent)]">
+                            <PokemonSprite species={sp} alt={log.pokemon} size={28} />
+                            {log.pokemon}{log.shiny ? ' ★' : ''}
+                          </Link>
+                        ) : (
+                          <span className="inline-flex items-center gap-2 font-bold">{log.pokemon}{log.shiny ? ' ★' : ''}</span>
+                        )}
                       </td>
                       <td className="py-2 pr-4">
                         <input
                           value={log.nickname || ''}
                           onChange={(e) => setEncounterLog(loc, { ...log, nickname: e.target.value })}
                           placeholder="Nickname..."
+                          aria-label={`Nickname for ${log.pokemon}`}
                           className="px-2 py-1 rounded bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] text-xs w-32"
                         />
                       </td>
@@ -228,6 +262,7 @@ export const TrackerPage: React.FC = () => {
                         <select
                           value={log.status}
                           onChange={(e) => setEncounterLog(loc, { ...log, status: e.target.value as EncounterStatus })}
+                          aria-label={`Status for ${log.pokemon}`}
                           className={cn('px-2 py-1 rounded border text-xs font-semibold capitalize', statusColors[log.status])}
                         >
                           <option value="caught">Caught</option>
@@ -240,8 +275,11 @@ export const TrackerPage: React.FC = () => {
                       <td className="py-2 text-right">
                         <button
                           type="button"
-                          onClick={() => setEncounterLog(loc, null)}
+                          onClick={() => {
+                            if (window.confirm(`Remove ${log.pokemon} from ${loc}?`)) setEncounterLog(loc, null);
+                          }}
                           className="p-1 text-[var(--text-muted)] hover:text-red-500 cursor-pointer"
+                          aria-label={`Remove ${log.pokemon} from ${loc}`}
                           title="Remove encounter"
                         >
                           <Trash2 className="w-3.5 h-3.5" />

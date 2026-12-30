@@ -3,6 +3,8 @@ import type { AtlasDataset, GameMode } from '../types';
 import { loadAtlasData } from '../lib/data';
 
 export type EncounterStatus = 'caught' | 'alive' | 'boxed' | 'dead' | 'missed';
+const VALID_STATUSES = new Set<EncounterStatus>(['caught', 'alive', 'boxed', 'dead', 'missed']);
+const VALID_MODES = new Set<GameMode>(['easy', 'default', 'restricted', 'hardcore']);
 
 export interface RouteEncounterLog {
   pokemon: string;
@@ -15,11 +17,11 @@ export interface RouteEncounterLog {
 export interface TrackerState {
   runName: string;
   starter: string;
-  capsCleared: string[]; // levelCap IDs
-  bossesBeaten: string[]; // boss IDs
-  tmsCollected: string[]; // TM labels e.g. "TM001"
+  capsCleared: string[];
+  bossesBeaten: string[];
+  tmsCollected: string[];
   megaStonesCollected: string[];
-  encounters: Record<string, RouteEncounterLog>; // locationName -> log
+  encounters: Record<string, RouteEncounterLog>;
 }
 
 const DEFAULT_TRACKER: TrackerState = {
@@ -38,6 +40,63 @@ const STORAGE_KEYS = {
   spoilers: 'rr-atlas-hide-spoilers',
   tracker: 'rr-atlas-tracker',
 };
+
+function sanitizeStringArray(val: unknown): string[] {
+  if (!Array.isArray(val)) return [];
+  return Array.from(new Set(val.filter((x): x is string => typeof x === 'string' && x.length > 0)));
+}
+
+function sanitizeTracker(raw: unknown): TrackerState {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ...DEFAULT_TRACKER };
+  const obj = raw as Record<string, unknown>;
+  const encounters: Record<string, RouteEncounterLog> = {};
+  if (obj.encounters && typeof obj.encounters === 'object' && !Array.isArray(obj.encounters)) {
+    for (const [loc, entry] of Object.entries(obj.encounters as Record<string, unknown>)) {
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+      const e = entry as Record<string, unknown>;
+      if (typeof e.pokemon !== 'string' || !e.pokemon.trim()) continue;
+      const status: EncounterStatus =
+        typeof e.status === 'string' && VALID_STATUSES.has(e.status as EncounterStatus)
+          ? (e.status as EncounterStatus)
+          : 'caught';
+      encounters[loc] = {
+        pokemon: e.pokemon.trim(),
+        speciesId: typeof e.speciesId === 'number' && Number.isFinite(e.speciesId) ? e.speciesId : undefined,
+        nickname: typeof e.nickname === 'string' ? e.nickname : undefined,
+        status,
+        shiny: typeof e.shiny === 'boolean' ? e.shiny : undefined,
+      };
+    }
+  }
+  return {
+    runName: typeof obj.runName === 'string' && obj.runName.trim() ? obj.runName : DEFAULT_TRACKER.runName,
+    starter: typeof obj.starter === 'string' ? obj.starter : '',
+    capsCleared: sanitizeStringArray(obj.capsCleared),
+    bossesBeaten: sanitizeStringArray(obj.bossesBeaten),
+    tmsCollected: sanitizeStringArray(obj.tmsCollected),
+    megaStonesCollected: sanitizeStringArray(obj.megaStonesCollected),
+    encounters,
+  };
+}
+
+function readStorage<T>(key: string, fallback: T, validate?: (val: unknown) => T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as unknown;
+    return validate ? validate(parsed) : (parsed as T);
+  } catch {
+    return fallback;
+  }
+}
+
+function writeStorage(key: string, value: unknown): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Ignore quota or privacy-mode storage errors
+  }
+}
 
 interface AtlasContextValue {
   data: AtlasDataset | null;
@@ -66,28 +125,30 @@ interface AtlasContextValue {
 
 const AtlasContext = createContext<AtlasContextValue | null>(null);
 
-function readStorage<T>(key: string, fallback: T): T {
-  try {
-    const raw = localStorage.getItem(key);
-    return raw ? (JSON.parse(raw) as T) : fallback;
-  } catch {
-    return fallback;
-  }
-}
-
 export const AtlasProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [data, setData] = useState<AtlasDataset | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const [theme, setTheme] = useState<'dark' | 'light'>(() => readStorage(STORAGE_KEYS.theme, 'dark'));
-  const [mode, setModeState] = useState<GameMode>(() => readStorage(STORAGE_KEYS.mode, 'default'));
-  const [hideSpoilers, setHideSpoilers] = useState<boolean>(() => readStorage(STORAGE_KEYS.spoilers, true));
+  const [theme, setTheme] = useState<'dark' | 'light'>(() =>
+    readStorage<'dark' | 'light'>(
+      STORAGE_KEYS.theme,
+      typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark',
+      (v) => (v === 'light' ? 'light' : 'dark'),
+    ),
+  );
+  const [mode, setModeState] = useState<GameMode>(() =>
+    readStorage<GameMode>(STORAGE_KEYS.mode, 'default', (v) =>
+      typeof v === 'string' && VALID_MODES.has(v as GameMode) ? (v as GameMode) : 'default',
+    ),
+  );
+  const [hideSpoilers, setHideSpoilers] = useState<boolean>(() =>
+    readStorage<boolean>(STORAGE_KEYS.spoilers, true, (v) => (typeof v === 'boolean' ? v : true)),
+  );
   const [revealedSpoilers, setRevealedSpoilers] = useState<Set<string>>(() => new Set());
-  const [tracker, setTracker] = useState<TrackerState>(() => ({
-    ...DEFAULT_TRACKER,
-    ...readStorage<Partial<TrackerState>>(STORAGE_KEYS.tracker, {}),
-  }));
+  const [tracker, setTracker] = useState<TrackerState>(() =>
+    readStorage<TrackerState>(STORAGE_KEYS.tracker, { ...DEFAULT_TRACKER }, sanitizeTracker),
+  );
   const [searchOpen, setSearchOpen] = useState(false);
 
   useEffect(() => {
@@ -106,31 +167,49 @@ export const AtlasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const root = document.documentElement;
     if (theme === 'dark') root.classList.add('dark');
     else root.classList.remove('dark');
-    localStorage.setItem(STORAGE_KEYS.theme, JSON.stringify(theme));
+    writeStorage(STORAGE_KEYS.theme, theme);
   }, [theme]);
 
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.mode, JSON.stringify(mode));
-  }, [mode]);
+  useEffect(() => writeStorage(STORAGE_KEYS.mode, mode), [mode]);
+  useEffect(() => writeStorage(STORAGE_KEYS.spoilers, hideSpoilers), [hideSpoilers]);
+  useEffect(() => writeStorage(STORAGE_KEYS.tracker, tracker), [tracker]);
 
+  // Cross-tab storage sync
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.spoilers, JSON.stringify(hideSpoilers));
-  }, [hideSpoilers]);
+    const onStorage = (e: StorageEvent) => {
+      if (!e.newValue) return;
+      try {
+        const parsed = JSON.parse(e.newValue) as unknown;
+        if (e.key === STORAGE_KEYS.theme) setTheme(parsed === 'light' ? 'light' : 'dark');
+        else if (e.key === STORAGE_KEYS.mode && typeof parsed === 'string' && VALID_MODES.has(parsed as GameMode)) {
+          setModeState(parsed as GameMode);
+        } else if (e.key === STORAGE_KEYS.spoilers && typeof parsed === 'boolean') {
+          setHideSpoilers(parsed);
+        } else if (e.key === STORAGE_KEYS.tracker) {
+          setTracker(sanitizeTracker(parsed));
+        }
+      } catch {
+        // Ignore malformed external updates
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
 
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.tracker, JSON.stringify(tracker));
-  }, [tracker]);
-
-  // Global Ctrl+K / / shortcut for command palette
+  // Global Ctrl+K / / shortcut
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       const typing =
-        target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setSearchOpen((v) => !v);
-      } else if (!typing && e.key === '/') {
+      } else if (!typing && !e.ctrlKey && !e.metaKey && !e.altKey && e.key === '/') {
         e.preventDefault();
         setSearchOpen(true);
       } else if (e.key === 'Escape' && searchOpen) {
@@ -143,7 +222,13 @@ export const AtlasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const toggleTheme = useCallback(() => setTheme((t) => (t === 'dark' ? 'light' : 'dark')), []);
   const setMode = useCallback((m: GameMode) => setModeState(m), []);
-  const toggleSpoilers = useCallback(() => setHideSpoilers((v) => !v), []);
+  const toggleSpoilers = useCallback(() => {
+    setHideSpoilers((prev) => {
+      const next = !prev;
+      if (next) setRevealedSpoilers(new Set());
+      return next;
+    });
+  }, []);
   const revealSpoiler = useCallback((id: string) => {
     setRevealedSpoilers((prev) => {
       const next = new Set(prev);
@@ -186,8 +271,9 @@ export const AtlasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const importTracker = useCallback((json: string) => {
     try {
-      const parsed = JSON.parse(json) as Partial<TrackerState>;
-      setTracker({ ...DEFAULT_TRACKER, ...parsed });
+      const parsed = JSON.parse(json) as unknown;
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return false;
+      setTracker(sanitizeTracker(parsed));
       return true;
     } catch {
       return false;

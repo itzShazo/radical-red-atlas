@@ -1,9 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, Egg, Footprints, MapPin, Shield, Swords } from 'lucide-react';
 import { useAtlas } from '../context/AtlasContext';
 import { getCrossRefs } from '../lib/data';
-import { cn, computeTypeDefenses, formatDexNum, slugRoute } from '../lib/utils';
+import { cn, computeTypeDefenses, formatDexNum, formatMovePower, normalizeText, slugRoute } from '../lib/utils';
 import {
   ItemSprite,
   PokemonSprite,
@@ -21,6 +21,10 @@ export const PokemonDetailPage: React.FC = () => {
   const { data, mode, hideSpoilers, revealedSpoilers, revealSpoiler } = useAtlas();
   const [learnTab, setLearnTab] = useState<LearnTab>('level');
   const refs = useMemo(() => (data ? getCrossRefs(data) : null), [data]);
+
+  useEffect(() => {
+    setLearnTab('level');
+  }, [id]);
 
   const sp = data && id ? data.speciesById[Number(id)] : undefined;
 
@@ -50,12 +54,26 @@ export const PokemonDetailPage: React.FC = () => {
 
   const encounters = refs.encountersBySpecies.get(sp.id) ?? [];
   const eggPools = refs.eggsBySpecies.get(sp.id) ?? [];
-  const bossApps = (refs.bossesBySpecies.get(sp.id) ?? []).filter(
-    (b) => b.boss.mode === (mode === 'hardcore' ? 'hardcore' : 'default'),
-  );
+  const activeBossMode = mode === 'hardcore' ? 'hardcore' : 'default';
+  const bossApps = (refs.bossesBySpecies.get(sp.id) ?? []).filter((b) => b.boss.mode === activeBossMode);
   const otherModeBossCount = (refs.bossesBySpecies.get(sp.id) ?? []).length - bossApps.length;
 
   const preEvo = sp.preEvoId ? data.speciesById[sp.preEvoId] : undefined;
+  const hcPokeOverrides = (data.restrictions.pokemonAbilityChanges ?? []).filter((o) =>
+    normalizeText(o.target).includes(normalizeText(sp.displayName)) ||
+    normalizeText(o.target).includes(normalizeText(sp.name)),
+  );
+  const toxicAllowed = data.restrictions.bannedPokemon.some(
+    (p) => normalizeText(p) === normalizeText(sp.key) || normalizeText(p) === normalizeText(sp.displayName),
+  );
+
+  // Deduplicate duplicate form labels (e.g. Unown x28)
+  const formLabelCounts: Record<string, number> = {};
+  for (const f of forms) {
+    const lbl = f.form || 'Base';
+    formLabelCounts[lbl] = (formLabelCounts[lbl] || 0) + 1;
+  }
+  const formSeen: Record<string, number> = {};
 
   const moveRows = (() => {
     if (learnTab === 'level') {
@@ -90,7 +108,6 @@ export const PokemonDetailPage: React.FC = () => {
         <ArrowLeft className="w-4 h-4" /> Back to Pokédex
       </Link>
 
-      {/* Header Card */}
       <section className="surface rounded-2xl p-6 space-y-5">
         <div className="flex flex-col md:flex-row gap-6 md:items-center">
           <div className="w-28 h-28 rounded-2xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] flex items-center justify-center shrink-0 mx-auto md:mx-0">
@@ -111,6 +128,11 @@ export const PokemonDetailPage: React.FC = () => {
               {sp.follower && (
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
                   <Footprints className="w-3 h-3" /> Follower
+                </span>
+              )}
+              {(mode === 'hardcore' || mode === 'restricted') && toxicAllowed && (
+                <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
+                  Toxic / Leech Seed Allowed
                 </span>
               )}
               {sp.unobtainable && (
@@ -139,38 +161,42 @@ export const PokemonDetailPage: React.FC = () => {
           </div>
 
           <a
-            href={`https://dex.radicalred.net`}
+            href="https://dex.radicalred.net"
             target="_blank"
-            rel="noreferrer"
-            className="text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--accent)] self-start shrink-0 hidden md:inline-block"
+            rel="noopener noreferrer"
+            className="text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--accent)] self-center md:self-start shrink-0"
           >
             RR Dex ↗
           </a>
         </div>
 
-        {/* Form Switcher */}
         {forms.length > 1 && (
           <div className="flex flex-wrap items-center gap-1.5 pt-3 border-t border-[var(--border-subtle)]">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)] mr-1">Forms:</span>
-            {forms.map((f) => (
-              <Link
-                key={f.id}
-                to={`/pokedex/${f.id}`}
-                className={cn(
-                  'px-2.5 py-1 rounded-lg text-xs font-semibold border transition',
-                  f.id === sp.id
-                    ? 'bg-[var(--accent)] text-white border-[var(--accent)]'
-                    : 'bg-[var(--bg-surface-2)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:bg-[var(--bg-surface-hover)]',
-                )}
-              >
-                {f.form || 'Base'}
-              </Link>
-            ))}
+            {forms.map((f) => {
+              const baseLbl = f.form || 'Base';
+              const dup = formLabelCounts[baseLbl] > 1;
+              formSeen[baseLbl] = (formSeen[baseLbl] || 0) + 1;
+              const label = dup ? `${baseLbl} ${formSeen[baseLbl]}` : baseLbl;
+              return (
+                <Link
+                  key={f.id}
+                  to={`/pokedex/${f.id}`}
+                  className={cn(
+                    'px-2.5 py-1 rounded-lg text-xs font-semibold border transition',
+                    f.id === sp.id
+                      ? 'bg-[var(--accent)] text-white border-[var(--accent)]'
+                      : 'bg-[var(--bg-surface-2)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:bg-[var(--bg-surface-hover)]',
+                  )}
+                >
+                  {label}
+                </Link>
+              );
+            })}
           </div>
         )}
       </section>
 
-      {/* Stats + Abilities + Evolution */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         <section className="surface rounded-2xl p-5 space-y-3">
           <div className="flex items-center justify-between">
@@ -207,8 +233,10 @@ export const PokemonDetailPage: React.FC = () => {
                           Hidden
                         </span>
                       )}
-                      {entry.restrictedStatus === 'banned' && <RestrictedBadge kind="banned" text="Banned (HC/Res)" />}
-                      {entry.restrictedStatus === 'changed' && (
+                      {(mode === 'hardcore' || mode === 'restricted') && entry.restrictedStatus === 'banned' && (
+                        <RestrictedBadge kind="banned" text="Banned (HC/Res)" />
+                      )}
+                      {(mode === 'hardcore' || mode === 'restricted') && entry.restrictedStatus === 'changed' && (
                         <RestrictedBadge kind="changed" text={`→ ${entry.restrictedReplacement}`} />
                       )}
                     </div>
@@ -216,6 +244,12 @@ export const PokemonDetailPage: React.FC = () => {
                   </Link>
                 );
               })}
+              {hcPokeOverrides.length > 0 && (mode === 'hardcore' || mode === 'restricted') && (
+                <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/35 text-xs text-amber-800 dark:text-amber-300">
+                  <strong>HC/Restricted override:</strong>{' '}
+                  {hcPokeOverrides.map((o) => `${o.target} → ${o.replacement}`).join(' · ')}
+                </div>
+              )}
             </div>
           </section>
 
@@ -258,7 +292,6 @@ export const PokemonDetailPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Type Defenses */}
       <section className="surface rounded-2xl p-5 space-y-3">
         <div className="flex items-center gap-2">
           <Shield className="w-4 h-4 text-[var(--accent)]" />
@@ -282,7 +315,6 @@ export const PokemonDetailPage: React.FC = () => {
         </div>
       </section>
 
-      {/* Where to Find (Encounters + Wonder Eggs) */}
       <section className="surface rounded-2xl p-5 space-y-4">
         <div className="flex items-center gap-2">
           <MapPin className="w-4 h-4 text-emerald-500" />
@@ -297,7 +329,7 @@ export const PokemonDetailPage: React.FC = () => {
             {eggPools.map((pool) => (
               <Link
                 key={pool}
-                to="/eggs"
+                to={`/eggs?pool=${encodeURIComponent(pool)}`}
                 className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-pink-500/10 text-pink-600 dark:text-pink-300 border border-pink-500/30 hover:bg-pink-500/20 transition"
               >
                 {pool}
@@ -352,7 +384,6 @@ export const PokemonDetailPage: React.FC = () => {
         )}
       </section>
 
-      {/* Learnset */}
       <section className="surface rounded-2xl p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-base font-bold">Learnset</h2>
@@ -394,26 +425,34 @@ export const PokemonDetailPage: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--border-subtle)]">
-              {moveRows.map(({ move, extra }, idx) => (
-                <tr key={`${move.id}-${extra}-${idx}`} className="hover:bg-[var(--bg-surface-2)]/60">
-                  <td className="py-2 pr-3 font-mono-num font-semibold text-[var(--text-secondary)]">{extra}</td>
-                  <td className="py-2 pr-3 font-semibold">
-                    <Link to={`/moves/${move.id}`} className="hover:text-[var(--accent)] hover:underline">
-                      {move.name}
-                    </Link>
-                    {(mode === 'restricted' || mode === 'hardcore') && move.restrictedBanned && (
-                      <span className="ml-2"><RestrictedBadge text="Banned" /></span>
-                    )}
-                  </td>
-                  <td className="py-2 pr-3"><TypeBadge type={data.typesById[move.type]} size="xs" /></td>
-                  <td className="py-2 pr-3"><SplitBadge split={move.split} /></td>
-                  <td className="py-2 pr-3 font-mono-num">{move.power || '—'}</td>
-                  <td className="py-2 pr-3 font-mono-num">{move.accuracy ? `${move.accuracy}%` : '—'}</td>
-                  <td className="py-2 text-[var(--text-secondary)] max-w-sm truncate" title={move.tmLocation || move.description}>
-                    {learnTab === 'tm' && move.tmLocation ? move.tmLocation : move.description}
-                  </td>
-                </tr>
-              ))}
+              {moveRows.map(({ move, extra }, idx) => {
+                const noteText =
+                  learnTab === 'tm' && move.tmLocation
+                    ? move.tmLocation
+                    : learnTab === 'tutor' && move.tutorLocations?.length
+                      ? move.tutorLocations.map((tl) => `${tl.location} (${tl.npc}${tl.cost ? `, ${tl.cost}` : ''})`).join('; ')
+                      : move.description;
+                return (
+                  <tr key={`${move.id}-${extra}-${idx}`} className="hover:bg-[var(--bg-surface-2)]/60">
+                    <td className="py-2 pr-3 font-mono-num font-semibold text-[var(--text-secondary)]">{extra}</td>
+                    <td className="py-2 pr-3 font-semibold whitespace-nowrap">
+                      <Link to={`/moves/${move.id}`} className="hover:text-[var(--accent)] hover:underline">
+                        {move.name}
+                      </Link>
+                      {(mode === 'restricted' || mode === 'hardcore') && move.restrictedBanned && (
+                        <span className="ml-2"><RestrictedBadge text={move.restrictedBanned} /></span>
+                      )}
+                    </td>
+                    <td className="py-2 pr-3"><TypeBadge type={data.typesById[move.type]} size="xs" /></td>
+                    <td className="py-2 pr-3"><SplitBadge split={move.split} /></td>
+                    <td className="py-2 pr-3 font-mono-num">{formatMovePower(move.power)}</td>
+                    <td className="py-2 pr-3 font-mono-num">{move.accuracy ? `${move.accuracy}%` : '—'}</td>
+                    <td className="py-2 text-[var(--text-secondary)] max-w-sm" title={noteText}>
+                      {noteText}
+                    </td>
+                  </tr>
+                );
+              })}
               {moveRows.length === 0 && (
                 <tr>
                   <td colSpan={7} className="py-6 text-center text-[var(--text-muted)]">No moves in this category.</td>
@@ -424,18 +463,17 @@ export const PokemonDetailPage: React.FC = () => {
         </div>
       </section>
 
-      {/* Boss Appearances */}
       <section className="surface rounded-2xl p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Swords className="w-4 h-4 text-amber-500" />
             <h2 className="text-base font-bold">
-              Boss Appearances ({bossApps.length} in {mode === 'hardcore' ? 'Hardcore' : 'Default'})
+              Boss Appearances ({bossApps.length} in {activeBossMode === 'hardcore' ? 'Hardcore' : 'Default'})
             </h2>
           </div>
           {otherModeBossCount > 0 && (
             <span className="text-xs text-[var(--text-muted)]">
-              +{otherModeBossCount} in {mode === 'hardcore' ? 'Default' : 'Hardcore'} mode
+              +{otherModeBossCount} in {activeBossMode === 'hardcore' ? 'Default' : 'Hardcore'} mode
             </span>
           )}
         </div>
@@ -450,6 +488,7 @@ export const PokemonDetailPage: React.FC = () => {
                 <SpoilerGate
                   key={`${boss.id}-${i}`}
                   id={boss.id}
+                  compact
                   hidden={hidden}
                   label={`${boss.category} Spoiler`}
                   onReveal={() => revealSpoiler(boss.id)}

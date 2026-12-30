@@ -1,8 +1,8 @@
 import React, { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Search, SlidersHorizontal, Footprints } from 'lucide-react';
 import { useAtlas } from '../context/AtlasContext';
-import { cn, formatDexNum, normalizeText } from '../lib/utils';
+import { cn, formatDexNum, matchesDexQuery, normalizeText } from '../lib/utils';
 import { PokemonSprite, TypeBadge } from '../components/ui';
 
 type FormFilter = 'all' | 'base' | 'sevii' | 'mega' | 'regional';
@@ -12,13 +12,28 @@ const PAGE_SIZE = 72;
 
 export const PokedexPage: React.FC = () => {
   const { data } = useAtlas();
-  const [query, setQuery] = useState('');
-  const [typeFilter, setTypeFilter] = useState<number | 'all'>('all');
-  const [formFilter, setFormFilter] = useState<FormFilter>('all');
-  const [abilityFilter, setAbilityFilter] = useState<string>('');
-  const [sortBy, setSortBy] = useState<SortKey>('dex');
-  const [sortDesc, setSortDesc] = useState(false);
+  const [params, setParams] = useSearchParams();
+  const query = params.get('q') || '';
+  const typeParam = params.get('type');
+  const typeFilter: number | 'all' = typeParam && typeParam !== 'all' ? Number(typeParam) : 'all';
+  const formFilter = (params.get('form') as FormFilter) || 'all';
+  const abilityFilter = params.get('ability') || '';
+  const sortBy = (params.get('sort') as SortKey) || 'dex';
+  const sortDesc = params.get('dir') === 'desc';
   const [limit, setLimit] = useState(PAGE_SIZE);
+
+  const updateParam = (key: string, val: string) => {
+    setLimit(PAGE_SIZE);
+    setParams((p) => {
+      const n = new URLSearchParams(p);
+      if (val && val !== 'all' && !(key === 'sort' && val === 'dex') && !(key === 'dir' && val === 'asc')) {
+        n.set(key, val);
+      } else {
+        n.delete(key);
+      }
+      return n;
+    }, { replace: true });
+  };
 
   const filtered = useMemo(() => {
     if (!data) return [];
@@ -32,15 +47,19 @@ export const PokedexPage: React.FC = () => {
       if (formFilter === 'base' && (s.isMega || s.isRegional)) return false;
       if (q) {
         const hit =
+          matchesDexQuery(s.dexId, query) ||
           normalizeText(s.displayName).includes(q) ||
-          normalizeText(s.key).includes(q) ||
-          String(s.dexId) === q;
+          normalizeText(s.key).includes(q);
         if (!hit) return false;
       }
       if (aq) {
         const hasAb = s.abilities.some((ab) => {
           const entry = data.abilitiesById[ab.id];
-          return entry && normalizeText(entry.name).includes(aq);
+          if (!entry) return false;
+          return (
+            normalizeText(entry.name).includes(aq) ||
+            (entry.aliases?.some((al) => normalizeText(al).includes(aq)) ?? false)
+          );
         });
         if (!hasAb) return false;
       }
@@ -62,6 +81,7 @@ export const PokedexPage: React.FC = () => {
   if (!data) return null;
 
   const shown = filtered.slice(0, limit);
+  const hasFilters = Boolean(query || abilityFilter || typeFilter !== 'all' || formFilter !== 'all');
 
   return (
     <div className="space-y-5">
@@ -77,10 +97,7 @@ export const PokedexPage: React.FC = () => {
             <button
               key={f}
               type="button"
-              onClick={() => {
-                setFormFilter(f);
-                setLimit(PAGE_SIZE);
-              }}
+              onClick={() => updateParam('form', f)}
               className={cn(
                 'px-3 py-1.5 rounded-lg text-xs font-semibold capitalize border transition cursor-pointer',
                 formFilter === f
@@ -94,37 +111,30 @@ export const PokedexPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Filters Bar */}
       <div className="surface rounded-xl p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="relative">
           <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
           <input
             value={query}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              setLimit(PAGE_SIZE);
-            }}
-            placeholder="Name or Dex #..."
+            onChange={(e) => updateParam('q', e.target.value)}
+            placeholder="Name or Dex # (#006)..."
+            aria-label="Search Pokémon by name or Dex number"
             className="w-full pl-9 pr-3 py-2 rounded-lg bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] text-sm outline-none focus:border-[var(--accent)]"
           />
         </div>
 
         <input
           value={abilityFilter}
-          onChange={(e) => {
-            setAbilityFilter(e.target.value);
-            setLimit(PAGE_SIZE);
-          }}
+          onChange={(e) => updateParam('ability', e.target.value)}
           placeholder="Filter by ability..."
+          aria-label="Filter Pokémon by ability"
           className="w-full px-3 py-2 rounded-lg bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] text-sm outline-none focus:border-[var(--accent)]"
         />
 
         <select
           value={typeFilter === 'all' ? 'all' : String(typeFilter)}
-          onChange={(e) => {
-            setTypeFilter(e.target.value === 'all' ? 'all' : Number(e.target.value));
-            setLimit(PAGE_SIZE);
-          }}
+          onChange={(e) => updateParam('type', e.target.value)}
+          aria-label="Filter Pokémon by type"
           className="w-full px-3 py-2 rounded-lg bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] text-sm outline-none focus:border-[var(--accent)]"
         >
           <option value="all">All Types</option>
@@ -139,10 +149,18 @@ export const PokedexPage: React.FC = () => {
           <SlidersHorizontal className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
           <select
             value={sortBy}
+            aria-label="Sort Pokémon by"
             onChange={(e) => {
               const next = e.target.value as SortKey;
-              setSortBy(next);
-              setSortDesc(next !== 'dex' && next !== 'name');
+              setLimit(PAGE_SIZE);
+              setParams((p) => {
+                const n = new URLSearchParams(p);
+                if (next === 'dex') n.delete('sort');
+                else n.set('sort', next);
+                if (next !== 'dex' && next !== 'name') n.set('dir', 'desc');
+                else n.delete('dir');
+                return n;
+              }, { replace: true });
             }}
             className="flex-1 px-2.5 py-2 rounded-lg bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] text-sm outline-none focus:border-[var(--accent)]"
           >
@@ -158,8 +176,9 @@ export const PokedexPage: React.FC = () => {
           </select>
           <button
             type="button"
-            onClick={() => setSortDesc((d) => !d)}
+            onClick={() => updateParam('dir', sortDesc ? 'asc' : 'desc')}
             className="px-2.5 py-2 rounded-lg bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] text-xs font-mono-num font-bold cursor-pointer hover:bg-[var(--bg-surface-hover)]"
+            aria-label={`Sort ${sortDesc ? 'ascending' : 'descending'}`}
             title="Toggle sort direction"
           >
             {sortDesc ? '↓' : '↑'}
@@ -167,10 +186,21 @@ export const PokedexPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Grid */}
       {shown.length === 0 ? (
-        <div className="surface rounded-xl py-16 text-center text-sm text-[var(--text-muted)]">
-          No Pokémon match those filters.
+        <div className="surface rounded-xl py-16 text-center text-sm text-[var(--text-muted)] space-y-2">
+          <p>No Pokémon match those filters.</p>
+          {hasFilters && (
+            <button
+              type="button"
+              onClick={() => {
+                setLimit(PAGE_SIZE);
+                setParams({}, { replace: true });
+              }}
+              className="text-xs font-semibold text-[var(--accent)] hover:underline cursor-pointer"
+            >
+              Clear filters
+            </button>
+          )}
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">

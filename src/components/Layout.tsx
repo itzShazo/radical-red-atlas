@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { NavLink, Link } from 'react-router-dom';
 import {
   Backpack,
@@ -38,8 +38,30 @@ const NAV = [
 const MODES: GameMode[] = ['easy', 'default', 'restricted', 'hardcore'];
 
 export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { theme, toggleTheme, mode, setMode, hideSpoilers, toggleSpoilers, setSearchOpen, tracker } = useAtlas();
+  const { data, theme, toggleTheme, mode, setMode, hideSpoilers, toggleSpoilers, setSearchOpen, tracker } = useAtlas();
   const [drawerOpen, setDrawerOpen] = useState(false);
+
+  const totalCaps = data?.guides.levelCaps.length ?? 18;
+  const hasTrackerActivity =
+    tracker.capsCleared.length > 0 ||
+    tracker.bossesBeaten.length > 0 ||
+    tracker.tmsCollected.length > 0 ||
+    Object.keys(tracker.encounters).length > 0;
+
+  // Lock background scroll & close on Escape when mobile drawer is open
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setDrawerOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = prev;
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [drawerOpen]);
 
   const navContent = (onClickItem?: () => void) => (
     <div className="flex flex-col h-full">
@@ -70,7 +92,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
         </button>
       </div>
 
-      <nav className="flex-1 overflow-y-auto p-3 space-y-0.5">
+      <nav className="flex-1 overflow-y-auto p-3 space-y-0.5" aria-label="Main navigation">
         {NAV.map((item) => {
           const Icon = item.icon;
           return (
@@ -92,9 +114,9 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                 <Icon className="w-4 h-4 shrink-0" />
                 {item.label}
               </span>
-              {item.to === '/tracker' && (tracker.bossesBeaten.length > 0 || tracker.capsCleared.length > 0) && (
+              {item.to === '/tracker' && hasTrackerActivity && (
                 <span className="font-mono-num text-[10px] font-bold px-1.5 py-0.5 rounded bg-[var(--bg-surface-2)] text-[var(--text-secondary)]">
-                  {tracker.capsCleared.length}/18
+                  {tracker.capsCleared.length}/{totalCaps}
                 </span>
               )}
             </NavLink>
@@ -113,15 +135,16 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                 key={m}
                 type="button"
                 onClick={() => setMode(m)}
+                aria-pressed={mode === m}
                 className={cn(
                   'px-2 py-1.5 rounded-md text-xs font-semibold transition cursor-pointer border',
                   mode === m
                     ? m === 'hardcore'
                       ? 'bg-red-600 text-white border-red-600'
                       : m === 'restricted'
-                        ? 'bg-amber-600 text-white border-amber-600'
+                        ? 'bg-amber-700 text-white border-amber-700'
                         : m === 'easy'
-                          ? 'bg-emerald-600 text-white border-emerald-600'
+                          ? 'bg-emerald-700 text-white border-emerald-700'
                           : 'bg-[var(--accent)] text-white border-[var(--accent)]'
                     : 'bg-[var(--bg-surface-2)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:bg-[var(--bg-surface-hover)]',
                 )}
@@ -140,14 +163,12 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
 
   return (
     <div className="min-h-screen flex bg-[var(--bg-page)] text-[var(--text-primary)]">
-      {/* Desktop Sidebar */}
       <aside className="hidden lg:block w-64 shrink-0 border-r border-[var(--border-subtle)] bg-[var(--bg-surface)] sticky top-0 h-screen">
         {navContent()}
       </aside>
 
-      {/* Mobile Drawer */}
       {drawerOpen && (
-        <div className="fixed inset-0 z-40 lg:hidden flex">
+        <div className="fixed inset-0 z-40 lg:hidden flex" role="dialog" aria-modal="true" aria-label="Navigation menu">
           <div className="fixed inset-0 bg-black/50 backdrop-blur-xs" onClick={() => setDrawerOpen(false)} />
           <aside className="relative z-10 w-64 max-w-[82vw] bg-[var(--bg-surface)] h-full shadow-2xl border-r border-[var(--border-subtle)]">
             {navContent(() => setDrawerOpen(false))}
@@ -155,7 +176,6 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
         </div>
       )}
 
-      {/* Main Column */}
       <div className="flex-1 min-w-0 flex flex-col">
         <header className="sticky top-0 z-30 h-16 px-4 sm:px-6 flex items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]/85 backdrop-blur-md">
           <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -176,7 +196,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
               <Search className="w-4 h-4 shrink-0" />
               <span className="truncate flex-1">Search Pokémon, bosses, routes, TMs...</span>
               <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border-subtle)] font-mono-num text-[10px] font-semibold text-[var(--text-muted)]">
-                ⌘K
+                Ctrl+K
               </kbd>
             </button>
           </div>
@@ -186,10 +206,11 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
               type="button"
               onClick={toggleSpoilers}
               title={hideSpoilers ? 'Late-game & postgame spoilers are hidden' : 'Spoilers are visible'}
+              aria-pressed={hideSpoilers}
               className={cn(
                 'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer',
                 hideSpoilers
-                  ? 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/30'
+                  ? 'bg-amber-500/10 text-amber-800 dark:text-amber-300 border-amber-500/35'
                   : 'bg-[var(--bg-surface-2)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:bg-[var(--bg-surface-hover)]',
               )}
             >
@@ -200,7 +221,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             <button
               type="button"
               onClick={toggleTheme}
-              aria-label="Toggle theme"
+              aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
               className="p-2 rounded-lg bg-[var(--bg-surface-2)] hover:bg-[var(--bg-surface-hover)] border border-[var(--border-subtle)] text-[var(--text-secondary)] transition cursor-pointer"
             >
               {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
@@ -217,7 +238,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
           <a
             href="https://github.com/itzShazo/radical-red-atlas"
             target="_blank"
-            rel="noreferrer"
+            rel="noopener noreferrer"
             className="hover:text-[var(--accent)] font-medium transition"
           >
             GitHub Repository

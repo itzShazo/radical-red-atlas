@@ -1,6 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, CheckCircle2, MapPin, Moon, Search, Star, Sun } from 'lucide-react';
+import { ArrowLeft, Check, CheckCircle2, Copy, MapPin, Moon, Search, Star, Sun } from 'lucide-react';
 import { useAtlas, type EncounterStatus } from '../context/AtlasContext';
 import { getCrossRefs } from '../lib/data';
 import { cn, matchesLocation, normalizeText, slugRoute, unslugRoute } from '../lib/utils';
@@ -15,15 +15,32 @@ export const LocationsPage: React.FC = () => {
   const [query, setQuery] = useState('');
   const [timeFilter, setTimeFilter] = useState<'All' | 'Day' | 'Night'>('All');
   const [methodFilter, setMethodFilter] = useState<string>('All');
+  const [expandedDrops, setExpandedDrops] = useState<Set<number>>(() => new Set());
+  const [copiedCode, setCopiedCode] = useState<string | null>(null);
+
+  useEffect(() => {
+    setTimeFilter('All');
+    setMethodFilter('All');
+    setExpandedDrops(new Set());
+  }, [name]);
 
   const refs = useMemo(() => (data ? getCrossRefs(data) : null), [data]);
 
   if (!data || !refs) return null;
 
-  // Detail view for a specific location
+  const toggleDrops = (idx: number) => {
+    setExpandedDrops((prev) => {
+      const n = new Set(prev);
+      if (n.has(idx)) n.delete(idx);
+      else n.add(idx);
+      return n;
+    });
+  };
+
   if (name) {
-    const locName = unslugRoute(name);
-    const encs = data.locations.filter((e) => e.location.toLowerCase() === locName.toLowerCase());
+    const rawName = unslugRoute(name);
+    const encs = data.locations.filter((e) => e.location.toLowerCase() === rawName.toLowerCase());
+    const locName = encs[0]?.location ?? rawName;
     const tmsHere = data.itemsGuide.tms.filter((t) => matchesLocation(t.location, locName));
     const itemsHere = data.itemsGuide.overworld.filter((i) => matchesLocation(i.location, locName));
     const tutorsHere = data.itemsGuide.tutors.filter((t) => matchesLocation(t.location, locName));
@@ -37,8 +54,11 @@ export const LocationsPage: React.FC = () => {
     );
 
     const uniqueSpecies = Array.from(
-      new Map(encs.filter((e) => e.speciesId != null).map((e) => [e.pokemon, e.speciesId!])).entries(),
+      new Map(encs.map((e) => [e.pokemon, e.speciesId])).entries(),
     );
+    if (log && !uniqueSpecies.some(([nm]) => nm === log.pokemon)) {
+      uniqueSpecies.unshift([log.pokemon, log.speciesId]);
+    }
 
     return (
       <div className="space-y-5">
@@ -58,13 +78,13 @@ export const LocationsPage: React.FC = () => {
               </p>
             </div>
 
-            {/* Inline Nuzlocke Encounter Tracker */}
             <div className="surface-2 rounded-xl p-3 flex flex-wrap items-center gap-2">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                 Encounter:
               </span>
               <select
                 value={log?.pokemon || ''}
+                aria-label={`Select encounter for ${locName}`}
                 onChange={(e) => {
                   const val = e.target.value;
                   if (!val) return setEncounterLog(locName, null);
@@ -74,6 +94,7 @@ export const LocationsPage: React.FC = () => {
                     speciesId: found?.[1],
                     status: log?.status || 'caught',
                     nickname: log?.nickname || '',
+                    shiny: log?.shiny,
                   });
                 }}
                 className="px-2 py-1 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs"
@@ -84,24 +105,37 @@ export const LocationsPage: React.FC = () => {
                 ))}
               </select>
               {log && (
-                <select
-                  value={log.status}
-                  onChange={(e) =>
-                    setEncounterLog(locName, { ...log, status: e.target.value as EncounterStatus })
-                  }
-                  className="px-2 py-1 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs capitalize"
-                >
-                  <option value="caught">Caught</option>
-                  <option value="alive">Alive</option>
-                  <option value="boxed">Boxed</option>
-                  <option value="dead">Dead</option>
-                  <option value="missed">Missed</option>
-                </select>
+                <>
+                  <select
+                    value={log.status}
+                    aria-label="Encounter status"
+                    onChange={(e) =>
+                      setEncounterLog(locName, { ...log, status: e.target.value as EncounterStatus })
+                    }
+                    className="px-2 py-1 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs capitalize"
+                  >
+                    <option value="caught">Caught</option>
+                    <option value="alive">Alive</option>
+                    <option value="boxed">Boxed</option>
+                    <option value="dead">Dead</option>
+                    <option value="missed">Missed</option>
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => setEncounterLog(locName, { ...log, shiny: !log.shiny })}
+                    title="Toggle shiny"
+                    className={cn(
+                      'px-2 py-1 rounded-md border text-xs font-bold cursor-pointer',
+                      log.shiny ? 'bg-amber-500/20 text-amber-500 border-amber-500/40' : 'bg-[var(--bg-surface)] text-[var(--text-muted)] border-[var(--border-subtle)]',
+                    )}
+                  >
+                    ★
+                  </button>
+                </>
               )}
             </div>
           </div>
 
-          {/* Method & Time Filters */}
           <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-[var(--border-subtle)]">
             {(['All', 'Day', 'Night'] as const).map((t) => (
               <button
@@ -139,72 +173,133 @@ export const LocationsPage: React.FC = () => {
           </div>
         </section>
 
-        {/* Encounters Table */}
         <section className="surface rounded-2xl p-5 overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead>
-              <tr className="border-b border-[var(--border-subtle)] text-[var(--text-muted)] uppercase tracking-wider">
-                <th className="py-2 pr-4">Pokémon</th>
-                <th className="py-2 pr-4">Method</th>
-                <th className="py-2 pr-4">Time</th>
-                <th className="py-2 pr-4">Rarity</th>
-                <th className="py-2 pr-4">Level</th>
-                <th className="py-2">Notes / Drops</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[var(--border-subtle)]">
-              {visibleEncs.map((e, i) => {
-                const sp = e.speciesId != null ? data.speciesById[e.speciesId] : undefined;
-                return (
-                  <tr key={i} className="hover:bg-[var(--bg-surface-2)]/60">
-                    <td className="py-2 pr-4">
-                      <Link
-                        to={sp ? `/pokedex/${sp.id}` : '#'}
-                        className="inline-flex items-center gap-2 font-bold text-[var(--text-primary)] hover:text-[var(--accent)]"
-                      >
-                        <PokemonSprite species={sp} alt={e.pokemon} size={32} />
-                        {e.pokemon}
-                      </Link>
-                    </td>
-                    <td className="py-2 pr-4">{e.method}{e.stars ? ` ${e.stars}` : ''}</td>
-                    <td className="py-2 pr-4">{e.time || 'All'}</td>
-                    <td className="py-2 pr-4 font-mono-num">{e.rarity || '—'}</td>
-                    <td className="py-2 pr-4 font-mono-num">{e.level || '—'}</td>
-                    <td className="py-2 text-[var(--text-secondary)]">
-                      {e.drops?.length ? (
-                        <div className="flex flex-wrap gap-1">
-                          {e.drops.slice(0, 6).map((d) => (
-                            <span key={d.item} className="px-1.5 py-0.5 rounded bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] text-[10px]">
-                              {d.item} ({d.rate})
-                            </span>
-                          ))}
-                        </div>
-                      ) : e.code ? (
-                        <span>Code: <code className="font-mono-num font-bold text-[var(--accent)]">{e.code}</code></span>
-                      ) : (
-                        e.notes || '—'
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+          {visibleEncs.length === 0 ? (
+            <div className="py-10 text-center text-xs text-[var(--text-muted)] space-y-2">
+              <p>{encs.length === 0 ? 'No encounters found for this location.' : 'No encounters match the selected filters.'}</p>
+              {encs.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTimeFilter('All');
+                    setMethodFilter('All');
+                  }}
+                  className="text-[var(--accent)] font-semibold hover:underline cursor-pointer"
+                >
+                  Reset filters
+                </button>
+              )}
+            </div>
+          ) : (
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-[var(--border-subtle)] text-[var(--text-muted)] uppercase tracking-wider">
+                  <th className="py-2 pr-4">Pokémon</th>
+                  <th className="py-2 pr-4">Method</th>
+                  <th className="py-2 pr-4">Time</th>
+                  <th className="py-2 pr-4">Rarity</th>
+                  <th className="py-2 pr-4">Level</th>
+                  <th className="py-2">Notes / Drops</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--border-subtle)]">
+                {visibleEncs.map((e, i) => {
+                  const sp = e.speciesId != null ? data.speciesById[e.speciesId] : undefined;
+                  const showAll = expandedDrops.has(i);
+                  const drops = e.drops ?? [];
+                  const visibleDrops = showAll ? drops : drops.slice(0, 6);
+                  return (
+                    <tr key={i} className="hover:bg-[var(--bg-surface-2)]/60">
+                      <td className="py-2 pr-4">
+                        {sp ? (
+                          <Link
+                            to={`/pokedex/${sp.id}`}
+                            className="inline-flex items-center gap-2 font-bold text-[var(--text-primary)] hover:text-[var(--accent)]"
+                          >
+                            <PokemonSprite species={sp} alt={e.pokemon} size={32} />
+                            {e.pokemon}
+                          </Link>
+                        ) : (
+                          <span className="inline-flex items-center gap-2 font-bold text-[var(--text-primary)]">
+                            <PokemonSprite alt={e.pokemon} size={32} />
+                            {e.pokemon}
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-2 pr-4">{e.method}{e.stars ? ` ${e.stars}` : ''}</td>
+                      <td className="py-2 pr-4">{e.time || 'All'}</td>
+                      <td className="py-2 pr-4 font-mono-num">{e.rarity || '—'}</td>
+                      <td className="py-2 pr-4 font-mono-num">{e.level || '—'}</td>
+                      <td className="py-2 text-[var(--text-secondary)]">
+                        {drops.length > 0 ? (
+                          <div className="flex flex-wrap gap-1 items-center">
+                            {visibleDrops.map((d, di) => (
+                              <span key={`${d.item}-${d.rate}-${di}`} className="px-1.5 py-0.5 rounded bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] text-[10px]">
+                                {d.item} ({d.rate})
+                              </span>
+                            ))}
+                            {drops.length > 6 && (
+                              <button
+                                type="button"
+                                onClick={() => toggleDrops(i)}
+                                className="text-[10px] font-semibold text-[var(--accent)] hover:underline cursor-pointer"
+                              >
+                                {showAll ? 'Show less' : `+${drops.length - 6} more`}
+                              </button>
+                            )}
+                          </div>
+                        ) : e.code ? (
+                          <span>Code: <code className="font-mono-num font-bold text-[var(--accent)]">{e.code}</code></span>
+                        ) : (
+                          e.notes || '—'
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
         </section>
 
-        {/* Cross-linked TMs / Items / Tutors */}
         {(tmsHere.length > 0 || itemsHere.length > 0 || tutorsHere.length > 0) && (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
             {tmsHere.length > 0 && (
               <section className="surface rounded-2xl p-5 space-y-2.5">
                 <h2 className="text-base font-bold">TMs Here ({tmsHere.length})</h2>
                 {tmsHere.map((tm) => (
                   <div key={tm.tm} className="text-xs p-2.5 rounded-lg bg-[var(--bg-surface-2)] border border-[var(--border-subtle)]">
                     <span className="font-mono-num font-bold text-[var(--accent)]">{tm.tm}</span>{' '}
-                    <Link to={tm.moveId ? `/moves/${tm.moveId}` : '/items'} className="font-bold hover:underline">
+                    <Link to={tm.moveId ? `/moves/${tm.moveId}` : `/items?tab=tms&q=${encodeURIComponent(tm.tm)}`} className="font-bold hover:underline">
                       {tm.move}
                     </Link>
                     <p className="text-[var(--text-muted)] mt-0.5">{tm.location}</p>
+                  </div>
+                ))}
+              </section>
+            )}
+            {tutorsHere.length > 0 && (
+              <section className="surface rounded-2xl p-5 space-y-2.5">
+                <h2 className="text-base font-bold">Move Tutors ({tutorsHere.length})</h2>
+                {tutorsHere.map((tut, idx) => (
+                  <div key={idx} className="text-xs p-2.5 rounded-lg bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold">{tut.npc}</span>
+                      {tut.cost && <span className="font-mono-num text-[10px] font-semibold text-[var(--text-muted)]">{tut.cost}</span>}
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      {tut.moves.map((m) =>
+                        m.moveId ? (
+                          <Link key={m.name} to={`/moves/${m.moveId}`} className="px-1.5 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border-subtle)] font-medium hover:text-[var(--accent)]">
+                            {m.name}
+                          </Link>
+                        ) : (
+                          <span key={m.name} className="px-1.5 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-muted)]">
+                            {m.name}
+                          </span>
+                        ),
+                      )}
+                    </div>
                   </div>
                 ))}
               </section>
@@ -232,6 +327,34 @@ export const LocationsPage: React.FC = () => {
   }
 
   const q = normalizeText(query);
+  const copyGift = (code: string) => {
+    navigator.clipboard.writeText(code).then(() => {
+      setCopiedCode(code);
+      window.setTimeout(() => setCopiedCode(null), 1500);
+    }).catch(() => {});
+  };
+
+  const statusBadgeStyle = (st: EncounterStatus) => {
+    if (st === 'dead') return 'bg-red-500/15 text-red-600 dark:text-red-400 border-red-500/30';
+    if (st === 'missed') return 'bg-slate-500/15 text-slate-600 dark:text-slate-300 border-slate-500/30';
+    if (st === 'boxed') return 'bg-sky-500/15 text-sky-600 dark:text-sky-300 border-sky-500/30';
+    return 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30';
+  };
+
+  const filteredAreas = refs.locationsList.filter(
+    (l) => !q || normalizeText(l.name).includes(q) || l.encounters.some((e) => normalizeText(e.pokemon).includes(q)),
+  );
+  const filteredRaids = data.locations.filter(
+    (e) => e.method === 'Raid Den' && (!q || normalizeText(e.location).includes(q) || normalizeText(e.pokemon).includes(q)),
+  );
+  const filteredSpecial = data.locations.filter(
+    (e) =>
+      ['Static / Special', 'Fossil', 'In-Game Trade', 'Gift', 'Egg Vendor', 'Game Corner'].includes(e.method) &&
+      (!q || normalizeText(e.pokemon).includes(q) || normalizeText(e.location).includes(q) || normalizeText(e.notes || '').includes(q)),
+  );
+  const filteredMystery = data.locations.filter(
+    (e) => e.method === 'Mystery Gift' && (!q || normalizeText(e.pokemon).includes(q) || normalizeText(e.code || '').includes(q)),
+  );
 
   return (
     <div className="space-y-5">
@@ -249,6 +372,7 @@ export const LocationsPage: React.FC = () => {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search route name or Pokémon..."
+            aria-label="Search locations or Pokémon"
             className="w-full pl-9 pr-3 py-2 rounded-lg bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] text-sm outline-none focus:border-[var(--accent)]"
           />
         </div>
@@ -278,15 +402,11 @@ export const LocationsPage: React.FC = () => {
       </div>
 
       {tab === 'areas' && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-          {refs.locationsList
-            .filter(
-              (l) =>
-                !q ||
-                normalizeText(l.name).includes(q) ||
-                l.encounters.some((e) => normalizeText(e.pokemon).includes(q)),
-            )
-            .map((loc) => {
+        filteredAreas.length === 0 ? (
+          <div className="surface rounded-xl py-12 text-center text-sm text-[var(--text-muted)]">No matching areas found.</div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {filteredAreas.map((loc) => {
               const log = tracker.encounters[loc.name];
               return (
                 <Link
@@ -300,7 +420,7 @@ export const LocationsPage: React.FC = () => {
                   <div className="flex items-start justify-between gap-2">
                     <h2 className="font-bold text-sm text-[var(--text-primary)]">{loc.name}</h2>
                     {log ? (
-                      <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border border-emerald-500/30 shrink-0">
+                      <span className={cn('inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded border shrink-0', statusBadgeStyle(log.status))}>
                         <CheckCircle2 className="w-3 h-3" /> {log.pokemon}
                       </span>
                     ) : (
@@ -326,19 +446,20 @@ export const LocationsPage: React.FC = () => {
                 </Link>
               );
             })}
-        </div>
+          </div>
+        )
       )}
 
       {tab === 'raids' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-          {data.locations
-            .filter(
-              (e) =>
-                e.method === 'Raid Den' &&
-                (!q || normalizeText(e.location).includes(q) || normalizeText(e.pokemon).includes(q)),
-            )
-            .map((e, i) => {
+        filteredRaids.length === 0 ? (
+          <div className="surface rounded-xl py-12 text-center text-sm text-[var(--text-muted)]">No matching Raid Dens found.</div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            {filteredRaids.map((e, i) => {
               const sp = e.speciesId != null ? data.speciesById[e.speciesId] : undefined;
+              const drops = e.drops ?? [];
+              const showAll = expandedDrops.has(i);
+              const visibleDrops = showAll ? drops : drops.slice(0, 6);
               return (
                 <div key={i} className="surface rounded-xl p-4 space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
@@ -349,86 +470,124 @@ export const LocationsPage: React.FC = () => {
                       <Star className="w-3 h-3 fill-amber-500" /> {e.stars || '★'}
                     </span>
                   </div>
-                  <Link to={sp ? `/pokedex/${sp.id}` : '#'} className="flex items-center gap-2.5 font-bold text-sm hover:text-[var(--accent)]">
-                    <PokemonSprite species={sp} alt={e.pokemon} size={40} />
-                    {e.pokemon}
-                  </Link>
-                  {e.drops && e.drops.length > 0 && (
-                    <div className="flex flex-wrap gap-1 pt-1">
-                      {e.drops.slice(0, 6).map((d) => (
-                        <span key={d.item} className="px-1.5 py-0.5 rounded bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] text-[10px] text-[var(--text-secondary)]">
+                  {sp ? (
+                    <Link to={`/pokedex/${sp.id}`} className="flex items-center gap-2.5 font-bold text-sm hover:text-[var(--accent)]">
+                      <PokemonSprite species={sp} alt={e.pokemon} size={40} />
+                      {e.pokemon}
+                    </Link>
+                  ) : (
+                    <div className="flex items-center gap-2.5 font-bold text-sm">
+                      <PokemonSprite alt={e.pokemon} size={40} />
+                      {e.pokemon}
+                    </div>
+                  )}
+                  {drops.length > 0 && (
+                    <div className="flex flex-wrap gap-1 pt-1 items-center">
+                      {visibleDrops.map((d, di) => (
+                        <span key={`${d.item}-${d.rate}-${di}`} className="px-1.5 py-0.5 rounded bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] text-[10px] text-[var(--text-secondary)]">
                           {d.item} {d.rate}
                         </span>
                       ))}
+                      {drops.length > 6 && (
+                        <button
+                          type="button"
+                          onClick={() => toggleDrops(i)}
+                          className="text-[10px] font-semibold text-[var(--accent)] hover:underline cursor-pointer"
+                        >
+                          {showAll ? 'Less' : `+${drops.length - 6} more`}
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>
               );
             })}
-        </div>
+          </div>
+        )
       )}
 
       {tab === 'special' && (
-        <div className="surface rounded-2xl p-4 overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead>
-              <tr className="border-b border-[var(--border-subtle)] text-[var(--text-muted)] uppercase tracking-wider">
-                <th className="py-2 pr-4">Pokémon</th>
-                <th className="py-2 pr-4">Method</th>
-                <th className="py-2 pr-4">Location</th>
-                <th className="py-2">Requirements / Notes</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[var(--border-subtle)]">
-              {data.locations
-                .filter(
-                  (e) =>
-                    ['Static / Special', 'Fossil', 'In-Game Trade', 'Gift', 'Egg Vendor', 'Game Corner'].includes(e.method) &&
-                    (!q || normalizeText(e.pokemon).includes(q) || normalizeText(e.location).includes(q) || normalizeText(e.notes || '').includes(q)),
-                )
-                .map((e, i) => {
+        filteredSpecial.length === 0 ? (
+          <div className="surface rounded-xl py-12 text-center text-sm text-[var(--text-muted)]">No matching special encounters found.</div>
+        ) : (
+          <div className="surface rounded-2xl p-4 overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-[var(--border-subtle)] text-[var(--text-muted)] uppercase tracking-wider">
+                  <th className="py-2 pr-4">Pokémon</th>
+                  <th className="py-2 pr-4">Method</th>
+                  <th className="py-2 pr-4">Location</th>
+                  <th className="py-2">Requirements / Notes</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--border-subtle)]">
+                {filteredSpecial.map((e, i) => {
                   const sp = e.speciesId != null ? data.speciesById[e.speciesId] : undefined;
                   return (
                     <tr key={i} className="hover:bg-[var(--bg-surface-2)]/60">
                       <td className="py-2 pr-4">
-                        <Link to={sp ? `/pokedex/${sp.id}` : '#'} className="inline-flex items-center gap-2 font-bold hover:text-[var(--accent)]">
-                          <PokemonSprite species={sp} alt={e.pokemon} size={30} />
-                          {e.pokemon}
-                        </Link>
+                        {sp ? (
+                          <Link to={`/pokedex/${sp.id}`} className="inline-flex items-center gap-2 font-bold hover:text-[var(--accent)]">
+                            <PokemonSprite species={sp} alt={e.pokemon} size={30} />
+                            {e.pokemon}
+                          </Link>
+                        ) : (
+                          <span className="inline-flex items-center gap-2 font-bold">
+                            <PokemonSprite alt={e.pokemon} size={30} />
+                            {e.pokemon}
+                          </span>
+                        )}
                       </td>
                       <td className="py-2 pr-4 font-semibold">{e.method}</td>
-                      <td className="py-2 pr-4">{e.location}</td>
+                      <td className="py-2 pr-4">
+                        <Link to={`/locations/${slugRoute(e.location)}`} className="text-[var(--accent)] hover:underline">
+                          {e.location}
+                        </Link>
+                      </td>
                       <td className="py-2 text-[var(--text-secondary)]">{e.notes || '—'}</td>
                     </tr>
                   );
                 })}
-            </tbody>
-          </table>
-        </div>
+              </tbody>
+            </table>
+          </div>
+        )
       )}
 
       {tab === 'mystery' && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-          {data.locations
-            .filter((e) => e.method === 'Mystery Gift' && (!q || normalizeText(e.pokemon).includes(q) || normalizeText(e.code || '').includes(q)))
-            .map((e, i) => {
+        filteredMystery.length === 0 ? (
+          <div className="surface rounded-xl py-12 text-center text-sm text-[var(--text-muted)]">No matching Mystery Gifts found.</div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {filteredMystery.map((e, i) => {
               const sp = e.speciesId != null ? data.speciesById[e.speciesId] : undefined;
               return (
                 <div key={i} className="surface rounded-xl p-4 space-y-2">
                   <div className="flex items-center justify-between gap-2">
-                    <Link to={sp ? `/pokedex/${sp.id}` : '#'} className="inline-flex items-center gap-2 font-bold hover:text-[var(--accent)]">
-                      <PokemonSprite species={sp} alt={e.pokemon} size={40} />
-                      {e.pokemon}
-                    </Link>
-                    <code className="px-2 py-1 rounded-lg bg-[var(--accent-soft)] text-[var(--accent)] border border-[var(--accent-border)] font-mono-num text-xs font-bold">
+                    {sp ? (
+                      <Link to={`/pokedex/${sp.id}`} className="inline-flex items-center gap-2 font-bold hover:text-[var(--accent)]">
+                        <PokemonSprite species={sp} alt={e.pokemon} size={40} />
+                        {e.pokemon}
+                      </Link>
+                    ) : (
+                      <span className="inline-flex items-center gap-2 font-bold">{e.pokemon}</span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => e.code && copyGift(e.code)}
+                      className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-[var(--accent-soft)] text-[var(--accent)] border border-[var(--accent-border)] font-mono-num text-xs font-bold cursor-pointer"
+                      title="Copy code"
+                    >
                       {e.code}
-                    </code>
+                      {copiedCode === e.code ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3" />}
+                    </button>
                   </div>
                   <p className="text-xs text-[var(--text-secondary)]">{e.notes}</p>
                 </div>
               );
             })}
-        </div>
+          </div>
+        )
       )}
 
       {tab === 'unobtainables' && (
@@ -436,11 +595,22 @@ export const LocationsPage: React.FC = () => {
           <h2 className="text-base font-bold">Unobtainable Pokémon in v4.1</h2>
           <p className="text-xs text-[var(--text-muted)]">1,023 / 1,025 National Dex Pokémon are obtainable in Radical Red v4.1. These forms/species cannot be obtained:</p>
           <div className="flex flex-wrap gap-2">
-            {data.unobtainables.map((u) => (
-              <span key={u} className="px-3 py-1.5 rounded-lg bg-red-500/10 text-red-600 dark:text-red-400 border border-red-500/30 text-xs font-bold">
-                {u}
-              </span>
-            ))}
+            {data.unobtainables.map((u) => {
+              const found = data.species.find((s) => normalizeText(s.key) === normalizeText(u) || normalizeText(s.displayName) === normalizeText(u));
+              return found ? (
+                <Link
+                  key={u}
+                  to={`/pokedex/${found.id}`}
+                  className="px-3 py-1.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 border border-red-500/30 text-xs font-bold transition"
+                >
+                  {u}
+                </Link>
+              ) : (
+                <span key={u} className="px-3 py-1.5 rounded-lg bg-red-500/10 text-red-600 dark:text-red-400 border border-red-500/30 text-xs font-bold">
+                  {u}
+                </span>
+              );
+            })}
           </div>
         </div>
       )}

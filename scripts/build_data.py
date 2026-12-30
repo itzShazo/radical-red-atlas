@@ -21,34 +21,6 @@ RAW = ROOT / "raw_docs"
 OUT_DATA = ROOT / "public" / "data"
 OUT_SPRITES = ROOT / "public" / "sprites"
 
-FORM_ALIASES = {
-    "-a": "alola",
-    "-alolan": "alola",
-    "-alola": "alola",
-    "-g": "galar",
-    "-galarian": "galar",
-    "-galar": "galar",
-    "-h": "hisui",
-    "-hisuian": "hisui",
-    "-hisui": "hisui",
-    "-p": "paldea",
-    "-paldean": "paldea",
-    "-paldea": "paldea",
-    "-s": "sevii",
-    "-seviian": "sevii",
-    "-sevii": "sevii",
-    "-megax": "mega-x",
-    "-mega x": "mega-x",
-    "-megay": "mega-y",
-    "-mega y": "mega-y",
-    "-w": "wash",
-    "-wellspring": "wellspring",
-    "-hearthflame": "hearthflame",
-    "-cornerstone": "cornerstone",
-    "-m": "male",
-    "-f": "female",
-}
-
 STAT_KEYS = {"HP": "hp", "ATK": "atk", "DEF": "def", "SPA": "spa", "SPD": "spd", "SPE": "spe"}
 
 ITEM_ALIASES = {
@@ -56,6 +28,7 @@ ITEM_ALIASES = {
     "hearth. mask": "Hearthflame Mask",
     "corner. mask": "Cornerstone Mask",
     "h. duty boots": "Heavy-Duty Boots",
+    "heavyd. boots": "Heavy-Duty Boots",
     "heavy duty boots": "Heavy-Duty Boots",
     "booster e.": "Booster Energy",
     "l. orb": "Life Orb",
@@ -65,8 +38,8 @@ ITEM_ALIASES = {
     "f. sash": "Focus Sash",
     "a. vest": "Assault Vest",
     "w. policy": "Weakness Policy",
+    "weakness pol.": "Weakness Policy",
     "t. spray": "Throat Spray",
-    "b. herb": "Booster Herb",
     "w. herb": "White Herb",
     "p. herb": "Power Herb",
     "m. herb": "Mental Herb",
@@ -96,10 +69,12 @@ MOVE_ALIASES = {
     "clangsoul": "clangoroussoul",
     "dazzgleam": "dazzlinggleam",
     "diamstorm": "diamondstorm",
-    "disarmvoice": "disarmingvoice",
+    "disarmvoice": "disarmcry",
+    "disarmingvoice": "disarmcry",
     "doubleibash": "doubleironbash",
     "dragonhamm": "dragonhammer",
-    "drainingkiss": "drainingkiss",
+    "drainingkiss": "drainkiss",
+    "drainkiss": "drainkiss",
     "dynacannon": "dynamaxcannon",
     "dynamich": "dynamicpunch",
     "dynampunch": "dynamicpunch",
@@ -120,33 +95,34 @@ MOVE_ALIASES = {
     "scorchsands": "scorchingsands",
     "steamerupt": "steameruption",
     "stomtantrum": "stompingtantrum",
-    "supercellslam": "supercellslam",
+    "supercellslam": "soupercellslam",
     "surgstrikes": "surgingstrikes",
     "thousarrows": "thousandarrows",
     "thundkick": "thunderouskick",
     "watershurik": "watershuriken",
 }
 
+ABILITY_ALIASES = {
+    "neutralizegas": "neutralizinggas",
+    "electromrphosis": "electromorphosis",
+    "swordofruin": "swordsofruin",
+    "comotose": "comatose",
+    "dauntlesssheild": "dauntlessshield",
+}
 
-def resolve_move_id(name: str, move_lookup: dict[str, int]) -> int | None:
-    nk = norm_key(name)
-    if nk in move_lookup:
-        return move_lookup[nk]
-    if nk.startswith("hp"):
-        return move_lookup.get("hiddenpower")
-    mapped = MOVE_ALIASES.get(nk)
-    if mapped and mapped in move_lookup:
-        return move_lookup[mapped]
-    return None
-
+# Spoilers: late-game story + rematch + Johto + E4 + Postgame
 SPOILER_CATEGORIES = {"Indigo League", "Postgame", "Johto Leaders", "Kanto Rematch"}
+SPOILER_NAME_KEYWORDS = (
+    "sabrina", "koga", "blaine", "clair", "cerulean cave", "victory road",
+    "partner lance", "champion", "giovanni silph", "silph co", "ketchup",
+    "route 22 #2", "route 23", "cinnabar", "fuchsia",
+)
 
 
 def clean_str(val: Any) -> str:
     if val is None:
         return ""
     if isinstance(val, datetime.datetime):
-        # Excel converts "2-4" level ranges into dates like 2021-02-04
         return f"{val.month}-{val.day}"
     if isinstance(val, float):
         if val.is_integer():
@@ -157,13 +133,25 @@ def clean_str(val: Any) -> str:
     return re.sub(r"[ \t]+", " ", s)
 
 
+def title_case(s: str) -> str:
+    t = s.title()
+    # Fix Python .title() apostrophe & ordinal/acronym quirks
+    t = re.sub(r"'S\b", "'s", t)
+    t = re.sub(r"'T\b", "'t", t)
+    t = re.sub(r"\b(B?[1-9]F)\b", lambda m: m.group(1).upper(), t, flags=re.I)
+    t = re.sub(r"\bS\.S\.\b", "S.S.", t, flags=re.I)
+    t = re.sub(r"\bMt\.\b", "Mt.", t, flags=re.I)
+    t = re.sub(r"\bEx\b", "EX", t)
+    t = re.sub(r"\bVs\.?\b", "vs.", t, flags=re.I)
+    return t
+
+
 def fmt_rate(val: Any) -> str:
     if val is None:
         return ""
     if isinstance(val, (int, float)):
         if 0 < val <= 1:
-            pct = val * 100
-            return f"{pct:g}%"
+            return f"{val * 100:g}%"
         return f"{val:g}"
     s = clean_str(val)
     try:
@@ -185,15 +173,40 @@ def norm_key(s: str) -> str:
 
 def slugify(s: str) -> str:
     s = s.lower().strip().replace("’", "").replace("'", "").replace("é", "e")
-    s = re.sub(r"[^a-z0-9]+", "-", s).strip("-")
-    return s
+    return re.sub(r"[^a-z0-9]+", "-", s).strip("-")
+
+
+def resolve_move_id(name: str, move_lookup: dict[str, int]) -> int | None:
+    nk = norm_key(name)
+    if nk in move_lookup:
+        return move_lookup[nk]
+    if nk.startswith("hp") and len(nk) > 2:
+        return move_lookup.get("hiddenpower")
+    mapped = MOVE_ALIASES.get(nk)
+    if mapped and mapped in move_lookup:
+        return move_lookup[mapped]
+    return None
+
+
+def resolve_ability_id(raw: str, ability_lookup: dict[str, int]) -> int | None:
+    if not raw:
+        return None
+    primary = raw.split("/")[0].strip()
+    # Strip trailing parentheticals like "(Both)", "(Mega)", "(Dusk)", "(Wings)"
+    primary = re.sub(r"\s*\([^)]*\)\s*", " ", primary).strip()
+    nk = norm_key(primary)
+    if nk in ability_lookup:
+        return ability_lookup[nk]
+    mapped = ABILITY_ALIASES.get(nk)
+    if mapped and mapped in ability_lookup:
+        return ability_lookup[mapped]
+    return None
 
 
 def format_display_name(raw_key: str, base_name: str) -> tuple[str, str | None]:
     k = raw_key or base_name
     if k == base_name:
         return base_name, None
-    # e.g. "Doduo-Sevii" -> ("Doduo (Sevii)", "Sevii")
     if k.startswith(base_name + "-"):
         suffix = k[len(base_name) + 1:].replace("-", " ")
         return f"{base_name} ({suffix})", suffix
@@ -268,21 +281,19 @@ def decode_evo_method(evo: list[Any], types: dict, items: dict, moves: dict, spe
 def load_pokedex_js() -> dict[str, Any]:
     path = RAW / "rr_pokedex" / "data.js"
     print(f"Loading {path} ...")
-    with open(path, "r", encoding="utf-8") as f:
-        return ast.literal_eval(f.read())
+    text = path.read_text(encoding="utf-8").strip()
+    if text.endswith(";"):
+        text = text[:-1]
+    return ast.literal_eval(text)
 
 
 def extract_sprites(sprites_dict: dict[Any, str]) -> set[int]:
     OUT_SPRITES.mkdir(parents=True, exist_ok=True)
     saved: set[int] = set()
     for k, v in sprites_dict.items():
-        if not isinstance(k, int):
+        if not isinstance(k, int) or not isinstance(v, str) or not v.startswith("data:image/png;base64,"):
             continue
-        if not isinstance(v, str) or not v.startswith("data:image/png;base64,"):
-            continue
-        b64 = v.split(",", 1)[1]
-        raw = base64.b64decode(b64)
-        (OUT_SPRITES / f"{k}.png").write_bytes(raw)
+        (OUT_SPRITES / f"{k}.png").write_bytes(base64.b64decode(v.split(",", 1)[1]))
         saved.add(k)
     print(f"Extracted {len(saved)} PNG sprites to {OUT_SPRITES}")
     return saved
@@ -295,7 +306,6 @@ def build_name_lookup(species_list: list[dict[str, Any]]) -> dict[str, int]:
             nk = norm_key(candidate)
             if nk and nk not in lookup:
                 lookup[nk] = s["id"]
-        # common form shorthand
         k = s["key"].lower()
         for suf, repl in [("-alola", "a"), ("-galar", "g"), ("-hisui", "h"), ("-paldea", "p"), ("-sevii", "s")]:
             if k.endswith(suf):
@@ -304,7 +314,7 @@ def build_name_lookup(species_list: list[dict[str, Any]]) -> dict[str, int]:
                 lookup.setdefault(norm_key(f"{repl}-{base}"), s["id"])
         if "-mega" in k:
             lookup.setdefault(norm_key(k.replace("-mega-x", "-megax").replace("-mega-y", "-megay")), s["id"])
-    # Extra manual aliases used in spreadsheets
+
     manual = {
         "nidoranm": "Nidoran-M",
         "nidoranf": "Nidoran-F",
@@ -313,14 +323,39 @@ def build_name_lookup(species_list: list[dict[str, Any]]) -> dict[str, int]:
         "mrmimeg": "Mr. Mime-Galar",
         "mrrime": "Mr. Rime",
         "sirfetchd": "Sirfetchd",
+        "deoxysa": "Deoxys-Attack",
+        "deoxysd": "Deoxys-Defense",
+        "deoxyss": "Deoxys-Speed",
+        "darmanitang": "Darmanitan-Galar",
+        "darmanitanz": "Darmanitan-Zen",
+        "darmanitangz": "Darmanitan-Galar-Zen",
+        "hoopau": "Hoopa-Unbound",
+        "kyogrep": "Kyogre-Primal",
+        "groudonp": "Groudon-Primal",
+        "zacianc": "Zacian-Crowned",
+        "zamazentac": "Zamazenta-Crowned",
+        "kyuremb": "Kyurem-Black",
+        "kyuremw": "Kyurem-White",
+        "eternatusmax": "Eternatus-Eternamax",
+        "centiskorchmegas": "Centiskorch-Sevii-Mega",
+        "wishiwashisch": "Wishiwashi-School",
+        "wishiwashissch": "Wishiwashi-Sevii-School",
+        "wormadamsa": "Wormadam-Sandy",
+        "wormadamt": "Wormadam-Trash",
+        "cramorantgorg": "Cramorant-Gorging",
+        "cramorantgulp": "Cramorant-Gulping",
+        "basculinblue": "Basculin-Blue-Striped",
         "ogerponw": "Ogerpon-Wellspring",
         "ogerponh": "Ogerpon-Hearthflame",
         "ogerponc": "Ogerpon-Cornerstone",
         "calyrexice": "Calyrex-Ice",
+        "calyrexi": "Calyrex-Ice",
         "calyrexshadow": "Calyrex-Shadow",
+        "calyrexs": "Calyrex-Shadow",
         "urshifurapid": "Urshifu-Rapid-Strike",
-        "urshifuss": "Urshifu",
+        "urshifur": "Urshifu-Rapid-Strike",
         "urshifurs": "Urshifu-Rapid-Strike",
+        "urshifuss": "Urshifu",
         "rotomw": "Rotom-Wash",
         "rotomh": "Rotom-Heat",
         "rotomc": "Rotom-Mow",
@@ -329,12 +364,18 @@ def build_name_lookup(species_list: list[dict[str, Any]]) -> dict[str, int]:
         "lycanrocmid": "Lycanroc",
         "lycanrocmidnight": "Lycanroc-Midnight",
         "lycanrocdusk": "Lycanroc-Dusk",
+        "lycanrocd": "Lycanroc-Dusk",
         "toxtricityamped": "Toxtricity",
         "toxtricitylowkey": "Toxtricity-Low-Key",
         "indeedeem": "Indeedee",
         "indeedeef": "Indeedee-F",
         "basculegionm": "Basculegion",
         "basculegionf": "Basculegion-F",
+        "tauroscombat": "Tauros-Paldea-Combat",
+        "taurosblaze": "Tauros-Paldea-Blaze",
+        "taurosaqua": "Tauros-Paldea-Aqua",
+        "taurospaldeafire": "Tauros-Paldea-Blaze",
+        "taurospaldeawater": "Tauros-Paldea-Aqua",
         "taurospcombat": "Tauros-Paldea-Combat",
         "taurospblaze": "Tauros-Paldea-Blaze",
         "taurospaqua": "Tauros-Paldea-Aqua",
@@ -344,13 +385,9 @@ def build_name_lookup(species_list: list[dict[str, Any]]) -> dict[str, int]:
         "zygarde50": "Zygarde",
         "zygarde10": "Zygarde-10%",
         "zygardecomplete": "Zygarde-Complete",
+        "zygardec": "Zygarde-Complete",
         "miniorcore": "Minior",
-        "mimikyu": "Mimikyu",
-        "eiscue": "Eiscue",
-        "darmanitang": "Darmanitan-Galar",
-        "darmanitanz": "Darmanitan-Zen",
         "flabebe": "Flabebe",
-        "type:null": "Type: Null",
         "typenull": "Type: Null",
         "jangmoo": "Jangmo-o",
         "hakamoo": "Hakamo-o",
@@ -362,7 +399,7 @@ def build_name_lookup(species_list: list[dict[str, Any]]) -> dict[str, int]:
         "thundurust": "Thundurus-Therian",
         "tornadust": "Tornadus-Therian",
         "enamorust": "Enamorus-Therian",
-        "shaynminsky": "Shaymin-Sky",
+        "shaymins": "Shaymin-Sky",
         "shayminsky": "Shaymin-Sky",
         "giratinao": "Giratina-Origin",
         "dialgao": "Dialga-Origin",
@@ -370,11 +407,6 @@ def build_name_lookup(species_list: list[dict[str, Any]]) -> dict[str, int]:
         "ursalunabm": "Ursaluna-Bloodmoon",
         "ursalunabloodmoon": "Ursaluna-Bloodmoon",
         "palafinh": "Palafin-Hero",
-        "gimmighoulroaming": "Gimmighoul",
-        "dudunsparce": "Dudunsparce",
-        "maushold": "Maushold",
-        "tatsugiri": "Tatsugiri",
-        "squawkabilly": "Squawkabilly",
         "charizardmegax": "Charizard-Mega-X",
         "charizardmegay": "Charizard-Mega-Y",
         "mewtwomegax": "Mewtwo-Mega-X",
@@ -382,28 +414,6 @@ def build_name_lookup(species_list: list[dict[str, Any]]) -> dict[str, int]:
         "necrozmadm": "Necrozma-Dusk-Mane",
         "necrozmadw": "Necrozma-Dawn-Wings",
         "necrozmaultra": "Necrozma-Ultra",
-        "doduosevii": "Doduo-Sevii",
-        "dodriosevii": "Dodrio-Sevii",
-        "mantykesevii": "Mantyke-Sevii",
-        "mantinesevii": "Mantine-Sevii",
-        "teddiursasevii": "Teddiursa-Sevii",
-        "ursaringsevii": "Ursaring-Sevii",
-        "feebassevii": "Feebas-Sevii",
-        "miloticsevii": "Milotic-Sevii",
-        "carnivinesevii": "Carnivine-Sevii",
-        "blitzlesevii": "Blitzle-Sevii",
-        "zebstrikasevii": "Zebstrika-Sevii",
-        "claunchersevii": "Clauncher-Sevii",
-        "clawitzersevii": "Clawitzer-Sevii",
-        "noibatsevii": "Noibat-Sevii",
-        "noivernsevii": "Noivern-Sevii",
-        "dhelmisesevii": "Dhelmise-Sevii",
-        "wishiwashisevii": "Wishiwashi-Sevii",
-        "sizzlipedesevii": "Sizzlipede-Sevii",
-        "centiskorchsevii": "Centiskorch-Sevii",
-        "centiskorchseviimega": "Centiskorch-Sevii-Mega",
-        "nymblesevii": "Nymble-Sevii",
-        "lokixsevii": "Lokix-Sevii",
         "doduos": "Doduo-Sevii",
         "dodrios": "Dodrio-Sevii",
         "milotics": "Milotic-Sevii",
@@ -437,27 +447,22 @@ def build_name_lookup(species_list: list[dict[str, Any]]) -> dict[str, int]:
 def resolve_species_id(raw: str, lookup: dict[str, int]) -> int | None:
     if not raw:
         return None
-    s = raw.strip()
-    s = re.sub(r"\s*\([^)]*\)\s*", " ", s).strip()
+    s = re.sub(r"\s*\([^)]*\)\s*", " ", raw.strip()).strip()
     nk = norm_key(s)
     if nk in lookup:
         return lookup[nk]
-    # Try stripping trailing gender or symbol
     s2 = re.sub(r"[*†‡]+$", "", s).strip()
     nk2 = norm_key(s2)
     if nk2 in lookup:
         return lookup[nk2]
-    # Try swapping prefix/suffix e.g. "Alolan Vulpix" -> "Vulpix-Alola"
     m = re.match(r"^(Alolan?|Galarian?|Hisuian?|Paldean?|Seviian?|Mega)\s+(.+)$", s2, re.I)
     if m:
         form = m.group(1).lower().rstrip("n")
         if form == "sevii":
             form = "sevii"
-        rest = m.group(2)
-        nk3 = norm_key(f"{rest}-{form}")
+        nk3 = norm_key(f"{m.group(2)}-{form}")
         if nk3 in lookup:
             return lookup[nk3]
-    # Fallback base name before dash
     base = s2.split("-")[0].strip()
     return lookup.get(norm_key(base))
 
@@ -471,9 +476,9 @@ def parse_followers_md() -> tuple[str, list[str], list[dict], list[dict]]:
             in_list = True
             continue
         if in_list and line.strip().startswith("* "):
-            items = [x.strip() for x in line.strip()[2:].split(",")]
-            for it in items:
+            for it in line.strip()[2:].split(","):
                 it_clean = re.sub(r"\\(.)", r"\1", it).strip()
+                it_clean = re.sub(r"\s*\([^)]*\)\s*", "", it_clean).strip()
                 if it_clean:
                     followers.append(it_clean)
     follower_items = [
@@ -491,8 +496,7 @@ def parse_followers_md() -> tuple[str, list[str], list[dict], list[dict]]:
     return text, followers, follower_items, follower_npcs
 
 
-def parse_useful_links_md() -> tuple[list[dict], list[dict], list[dict]]:
-    text = (RAW / "useful_links_4_1.md").read_text(encoding="utf-8")
+def parse_useful_links_md() -> tuple[list[dict], list[dict], list[dict], list[dict]]:
     level_caps = [
         {"id": "brock", "milestone": "Start / Pre-Brock (1st Badge)", "defaultCap": 15, "hardcoreCap": 16, "easyCap": 18, "bossRef": "Brock"},
         {"id": "archer1", "milestone": "After 1st Badge / Pre-Mt. Moon Archer", "defaultCap": 22, "hardcoreCap": 23, "easyCap": 25, "bossRef": "Archer"},
@@ -578,8 +582,8 @@ def parse_trainer_order(ws) -> list[dict[str, Any]]:
             if i + 1 < len(rows):
                 loc = clean_str(rows[i + 1][3] if len(rows[i + 1]) > 3 else "")
             order.append({
-                "name": c4.title() if c4.isupper() else c4,
-                "location": loc.title() if loc.isupper() else loc,
+                "name": title_case(c4) if c4.isupper() else c4,
+                "location": title_case(loc) if loc.isupper() else loc,
                 "levelCap": cap,
                 "optional": optional,
             })
@@ -589,24 +593,27 @@ def parse_trainer_order(ws) -> list[dict[str, Any]]:
     return order
 
 
-def parse_boss_sheet(ws, category: str, mode: str, species_lookup: dict[str, int], move_lookup: dict[str, int], ability_lookup: dict[str, int]) -> list[dict[str, Any]]:
+def parse_boss_sheet(
+    ws,
+    category: str,
+    mode: str,
+    species_lookup: dict[str, int],
+    move_lookup: dict[str, int],
+    ability_lookup: dict[str, int],
+) -> list[dict[str, Any]]:
     grid = list(ws.iter_rows(values_only=True))
     nrows = len(grid)
     bosses: list[dict[str, Any]] = []
 
     def cell(r: int, c: int) -> str:
-        if r < 0 or r >= nrows:
+        if r < 0 or r >= nrows or c < 0 or c >= len(grid[r]):
             return ""
-        row = grid[r]
-        if c < 0 or c >= len(row):
-            return ""
-        return clean_str(row[c])
+        return clean_str(grid[r][c])
 
-    # Find every row where col 4 (index 4) has "BASE STATS" or repeats across cols 4,9,14,19,24,29
-    base_rows: list[int] = []
-    for r in range(nrows):
-        if any(cell(r, c).upper() == "BASE STATS" for c in (4, 9, 14, 19, 24, 29)):
-            base_rows.append(r)
+    base_rows = [
+        r for r in range(nrows)
+        if any(cell(r, c).upper() == "BASE STATS" for c in (4, 9, 14, 19, 24, 29))
+    ]
 
     seen_subtitles: dict[int, str] = {}
     seen_effects: dict[int, str] = {}
@@ -627,8 +634,6 @@ def parse_boss_sheet(ws, category: str, mode: str, species_lookup: dict[str, int
             base_idx += 1
 
     for idx, br in enumerate(base_rows):
-        # Scan upwards from br (up to 16 rows) to find trainer label in col 2 (C)
-        # and species header row (usually br - 12)
         trainer_label = ""
         species_row = -1
         for dr in range(8, 16):
@@ -636,7 +641,6 @@ def parse_boss_sheet(ws, category: str, mode: str, species_lookup: dict[str, int
             if cand < 0:
                 break
             c2 = cell(cand, 2)
-            # Check if row has species names in col 4, 9, etc.
             has_mon = bool(cell(cand, 4))
             if c2 and not c2.upper().startswith("(!)") and "BATTLE EFFECT" not in c2.upper() and "SPEED STAT" not in c2.upper() and "BASE STATS" not in c2.upper():
                 if not trainer_label:
@@ -644,7 +648,6 @@ def parse_boss_sheet(ws, category: str, mode: str, species_lookup: dict[str, int
                 if has_mon and species_row == -1:
                     species_row = cand
             elif has_mon and species_row == -1 and dr >= 10:
-                # Could be a continuation row
                 lv_cand = cell(cand + 1, 4)
                 if lv_cand and (re.match(r"^\d+(\.\d+)?$", lv_cand) or "highest" in lv_cand.lower() or "lv" in lv_cand.lower()):
                     species_row = cand
@@ -652,7 +655,6 @@ def parse_boss_sheet(ws, category: str, mode: str, species_lookup: dict[str, int
         if species_row == -1:
             species_row = br - 12
         if not trainer_label:
-            # Check slightly wider range
             for cand in range(max(0, species_row - 2), min(nrows, br)):
                 c2 = cell(cand, 2)
                 if c2 and "BASE STATS" not in c2.upper() and "SPEED" not in c2.upper():
@@ -660,12 +662,9 @@ def parse_boss_sheet(ws, category: str, mode: str, species_lookup: dict[str, int
                     break
 
         lines = [ln.strip() for ln in trainer_label.replace("\r", "").split("\n") if ln.strip()]
-        display_name = " ".join(lines).title() if lines else f"{category} #{idx + 1}"
-        # Keep acronyms uppercase
-        display_name = re.sub(r"\b(S\.S\.|M\.|Iv|Ii|Iii|Vs\.?|Ex|Mt\.)\b", lambda m: m.group(0).upper(), display_name)
-        name_short = lines[-1].title() if lines else display_name
+        display_name = title_case(" ".join(lines)) if lines else f"{category} #{idx + 1}"
+        name_short = title_case(lines[-1]) if lines else display_name
 
-        # Detect slot columns by scanning for BASE STATS across row br
         team: list[dict[str, Any]] = []
         slot_cols = [c for c in range(len(grid[br])) if cell(br, c).upper() == "BASE STATS"]
         for c in slot_cols:
@@ -673,18 +672,12 @@ def parse_boss_sheet(ws, category: str, mode: str, species_lookup: dict[str, int
             if not sp_name or sp_name.upper() in ("BASE STATS", "SPEED STAT:"):
                 continue
             level = cell(species_row + 1, c)
-            # Dynamically find Nature / Ability / Item / Moves between species_row+2 and br-1
-            mid_vals: list[tuple[int, str]] = []
-            for mr in range(species_row + 2, br):
-                v = cell(mr, c)
-                if v:
-                    mid_vals.append((mr, v))
+            mid_vals = [(mr, cell(mr, c)) for mr in range(species_row + 2, br) if cell(mr, c)]
             nature = ""
             ability = ""
             item = ""
             moves: list[str] = []
             if len(mid_vals) >= 3:
-                # Typically: Nature, Ability, Item, Move1..Move4
                 nature = mid_vals[0][1]
                 ability = mid_vals[1][1].replace("\n", " / ")
                 item_raw = mid_vals[2][1]
@@ -725,8 +718,7 @@ def parse_boss_sheet(ws, category: str, mode: str, species_lookup: dict[str, int
                     extra_speed = f"{lbl.rstrip(':')}: {val}"
 
             sp_id = resolve_species_id(sp_name, species_lookup)
-            ab_primary = ability.split("/")[0].strip()
-            ab_id = ability_lookup.get(norm_key(ab_primary))
+            ab_id = resolve_ability_id(ability, ability_lookup)
             move_ids = [resolve_move_id(m, move_lookup) for m in moves]
 
             team.append({
@@ -753,6 +745,11 @@ def parse_boss_sheet(ws, category: str, mode: str, species_lookup: dict[str, int
         if sub:
             uid_base += f"-{slugify(sub)[:24]}"
         uid = f"{uid_base}-{idx}"
+        dn_low = display_name.lower()
+        is_spoiler = (
+            category in SPOILER_CATEGORIES
+            or any(kw in dn_low for kw in SPOILER_NAME_KEYWORDS)
+        )
         bosses.append({
             "id": uid,
             "mode": mode,
@@ -761,7 +758,7 @@ def parse_boss_sheet(ws, category: str, mode: str, species_lookup: dict[str, int
             "displayName": display_name,
             "subtitle": sub or None,
             "battleEffect": eff or None,
-            "spoiler": category in SPOILER_CATEGORIES or "giovanni" in display_name.lower() and "cerulean" in display_name.lower(),
+            "spoiler": is_spoiler,
             "team": team,
         })
     return bosses
@@ -771,38 +768,30 @@ def parse_locations(species_lookup: dict[str, int]) -> tuple[list[dict[str, Any]
     wb = openpyxl.load_workbook(RAW / "locations_4_1.xlsx", read_only=True, data_only=True)
     encounters: list[dict[str, Any]] = []
 
-    # 1. Grass & Caves (horizontal blocks, Day rows 3-16, Night rows 18-31)
+    # 1. Grass & Caves (Day R3-16, Night R18-31)
     ws = wb["Grass & Caves"]
     grid = list(ws.iter_rows(values_only=True))
 
     def gcell(r: int, c: int) -> Any:
-        if 0 <= r < len(grid) and 0 <= c < len(grid[r]):
-            return grid[r][c]
-        return None
+        return grid[r][c] if 0 <= r < len(grid) and 0 <= c < len(grid[r]) else None
 
     for block_header_row, time_label, end_row in [(2, "Day", 16), (17, "Night", 31)]:
         if block_header_row >= len(grid):
             continue
-        hdr_row = grid[block_header_row]
-        for c, val in enumerate(hdr_row):
+        for c, val in enumerate(grid[block_header_row]):
             loc_name = clean_str(val)
             if not loc_name or loc_name.lower() in ("pokémon", "pokemon", "rarity", "level"):
                 continue
-            # Check row below has Rarity / Pokémon / Level around c-1, c, c+2
             rarity_c = c - 1 if clean_str(gcell(block_header_row + 1, c - 1)).lower() == "rarity" else None
             if rarity_c is None:
                 continue
-            lvl_c = rarity_c + 3
-            mon_c = rarity_c + 2
             for rr in range(block_header_row + 2, end_row + 1):
                 rate = gcell(rr, rarity_c)
-                mon = clean_str(gcell(rr, mon_c))
-                if not mon:
-                    mon = clean_str(gcell(rr, mon_c - 1))
-                lvl = clean_str(gcell(rr, lvl_c))
+                mon = clean_str(gcell(rr, rarity_c + 2)) or clean_str(gcell(rr, rarity_c + 1))
+                lvl = clean_str(gcell(rr, rarity_c + 3))
                 if mon and rate is not None:
                     encounters.append({
-                        "location": loc_name.title() if loc_name.isupper() else loc_name,
+                        "location": title_case(loc_name) if loc_name.isupper() else loc_name,
                         "method": "Grass / Cave",
                         "time": time_label,
                         "pokemon": mon,
@@ -816,22 +805,18 @@ def parse_locations(species_lookup: dict[str, int]) -> tuple[list[dict[str, Any]
     fgrid = list(ws.iter_rows(values_only=True))
 
     def fcell(r: int, c: int) -> Any:
-        if 0 <= r < len(fgrid) and 0 <= c < len(fgrid[r]):
-            return fgrid[r][c]
-        return None
+        return fgrid[r][c] if 0 <= r < len(fgrid) and 0 <= c < len(fgrid[r]) else None
 
     for r in range(len(fgrid)):
-        # Find header rows containing "Rarity"
         rarity_cols = [c for c in range(len(fgrid[r])) if clean_str(fcell(r, c)).lower() == "rarity"]
         if not rarity_cols:
             continue
-        # Detect method label scanning left/up
         method_label = ""
-        for dr in range(0, 2):
+        for dr in (0, 1):
             for cc in range(0, 6):
                 t = clean_str(fcell(r - dr, cc)).upper()
                 if any(k in t for k in ("OLD ROD", "GOOD ROD", "SUPER ROD", "SURFING")):
-                    method_label = t.title()
+                    method_label = title_case(t)
                     break
         if not method_label:
             method_label = "Fishing / Surfing"
@@ -849,7 +834,7 @@ def parse_locations(species_lookup: dict[str, int]) -> tuple[list[dict[str, Any]
                     break
                 if rate is not None and not clean_str(rate).startswith("-"):
                     encounters.append({
-                        "location": loc_name.title() if loc_name.isupper() else loc_name,
+                        "location": title_case(loc_name) if loc_name.isupper() else loc_name,
                         "method": method_label,
                         "time": "All",
                         "pokemon": mon,
@@ -858,7 +843,7 @@ def parse_locations(species_lookup: dict[str, int]) -> tuple[list[dict[str, Any]
                         "level": lvl,
                     })
 
-    # 3. Safari Zone
+    # 3. Safari Zone (correctly distinguish DAY TIME / NIGHT TIME / OLD ROD / GOOD ROD / SUPER ROD / SURFING)
     ws = wb["Safari Zone"]
     sgrid = list(ws.iter_rows(values_only=True))
     zone_name = "Safari Zone"
@@ -866,15 +851,26 @@ def parse_locations(species_lookup: dict[str, int]) -> tuple[list[dict[str, Any]
         row = sgrid[r]
         first_vals = [clean_str(x) for x in row if clean_str(x)]
         if len(first_vals) == 1 and "ZONE" in first_vals[0].upper():
-            zone_name = f"Safari Zone — {first_vals[0].title()}"
+            zone_name = f"Safari Zone — {title_case(first_vals[0])}"
             continue
         rarity_cols = [c for c, v in enumerate(row) if clean_str(v).lower() == "rarity"]
         if not rarity_cols:
             continue
-        for idx_c, rc in enumerate(rarity_cols):
-            tod_hdr = clean_str(sgrid[r - 1][rc + 1] if r > 0 and rc + 1 < len(sgrid[r - 1]) else "")
-            tod = "Night" if "NIGHT" in tod_hdr.upper() else "Day" if "DAY" in tod_hdr.upper() else ("Day" if idx_c == 0 else "Night")
-            for rr in range(r + 1, min(len(sgrid), r + 15)):
+        for rc in rarity_cols:
+            hdr = clean_str(sgrid[r - 1][rc + 1] if r > 0 and rc + 1 < len(sgrid[r - 1]) else "").upper()
+            if "OLD ROD" in hdr:
+                method, tod = "Old Rod", "All"
+            elif "GOOD ROD" in hdr:
+                method, tod = "Good Rod", "All"
+            elif "SUPER ROD" in hdr:
+                method, tod = "Super Rod", "All"
+            elif "SURF" in hdr:
+                method, tod = "Surfing", "All"
+            elif "NIGHT" in hdr:
+                method, tod = "Safari Zone", "Night"
+            else:
+                method, tod = "Safari Zone", "Day"
+            for rr in range(r + 1, min(len(sgrid), r + 16)):
                 rrow = sgrid[rr]
                 if rc >= len(rrow):
                     break
@@ -886,7 +882,7 @@ def parse_locations(species_lookup: dict[str, int]) -> tuple[list[dict[str, Any]
                 if rate is not None:
                     encounters.append({
                         "location": zone_name,
-                        "method": "Safari Zone",
+                        "method": method,
                         "time": tod,
                         "pokemon": mon,
                         "speciesId": resolve_species_id(mon, species_lookup),
@@ -894,19 +890,16 @@ def parse_locations(species_lookup: dict[str, int]) -> tuple[list[dict[str, Any]
                         "level": lvl,
                     })
 
-    # 4. Raid Dens
+    # 4. Raid Dens (no truncation on drops)
     ws = wb["Raid Dens"]
     rgrid = list(ws.iter_rows(values_only=True))
-    cur_loc = ""
-    cur_stars = ""
     for r in range(len(rgrid)):
         row = rgrid[r]
         c2 = clean_str(row[2] if len(row) > 2 else None)
         if c2.startswith("--") or (" -- " in c2):
             m = re.match(r"^[-\s]*(.+?)[-\s]*(★+)?$", c2)
-            cur_loc = (m.group(1).strip() if m else c2).title()
+            cur_loc = title_case(m.group(1).strip() if m else c2)
             cur_stars = m.group(2) if m and m.group(2) else ""
-            # Next row has species names in cols 2, 7, 12, 17, 22...
             if r + 1 < len(rgrid):
                 mon_row = rgrid[r + 1]
                 for c, val in enumerate(mon_row):
@@ -914,8 +907,7 @@ def parse_locations(species_lookup: dict[str, int]) -> tuple[list[dict[str, Any]
                     if not mon or mon.lower() in ("drops:", "%", "rarity", "pp up", "reward", "???") or re.match(r"^\d+(\.\d+)?%?$", mon):
                         continue
                     drops: list[dict[str, str]] = []
-                    # Check drops starting at r+3 in col c+1 and rate in c+3
-                    for dr in range(r + 3, min(len(rgrid), r + 18)):
+                    for dr in range(r + 3, min(len(rgrid), r + 24)):
                         drow = rgrid[dr]
                         dc2 = clean_str(drow[2] if len(drow) > 2 else None)
                         if dc2.startswith("--") or " -- " in dc2:
@@ -931,43 +923,62 @@ def parse_locations(species_lookup: dict[str, int]) -> tuple[list[dict[str, Any]
                         "pokemon": mon,
                         "speciesId": resolve_species_id(mon, species_lookup),
                         "stars": cur_stars or None,
-                        "drops": drops[:12],
+                        "drops": drops,
                     })
 
-    # 5. Fossils
+    # 5. Fossils (including Mt. Moon & Pewter Museum!)
     ws = wb["Fossils"]
     fgrid = list(ws.iter_rows(values_only=True))
     for r in range(len(fgrid)):
         row = fgrid[r]
-        shard_cols = [(c, clean_str(v)) for c, v in enumerate(row) if "SHARD" in clean_str(v).upper() and len(clean_str(v)) < 20]
-        if shard_cols and r > 8:
-            for c, shard in shard_cols:
+        cols = [
+            (c, clean_str(v))
+            for c, v in enumerate(row)
+            if any(k in clean_str(v).upper() for k in ("SHARD", "MT. MOON", "PEWTER MUSEUM")) and len(clean_str(v)) < 25
+        ]
+        if cols and r > 8:
+            for c, hdr in cols:
+                hu = hdr.upper()
+                if "MT. MOON" in hu:
+                    loc_lbl, note_lbl = "Mt. Moon", "Pick up fossil in Mt. Moon"
+                elif "PEWTER" in hu:
+                    loc_lbl, note_lbl = "Pewter Museum", "Old Amber in Pewter Museum"
+                else:
+                    loc_lbl, note_lbl = "Vermilion City (Fan Club)", f"Trade 1 {title_case(hdr)}"
                 for rr in range(r + 1, len(fgrid)):
-                    mon = clean_str(fgrid[rr][c] if c < len(fgrid[rr]) else None)
-                    if mon:
+                    mon = clean_str(fgrid[rr][c + 1] if c + 1 < len(fgrid[rr]) else None) or clean_str(fgrid[rr][c] if c < len(fgrid[rr]) else None)
+                    if mon and not re.match(r"^[-\s]*$", mon):
                         encounters.append({
-                            "location": "Vermilion City (Fan Club)",
+                            "location": loc_lbl,
                             "method": "Fossil",
                             "time": "All",
                             "pokemon": mon,
                             "speciesId": resolve_species_id(mon, species_lookup),
-                            "notes": f"Trade 1 {shard.title()}",
+                            "notes": note_lbl,
                         })
 
-    # 6. Statics & Special Pokemon
+    # 6. Statics & Special Pokemon (clean canonical location)
     ws = wb["Statics & Special Pokemon"]
     for row in ws.iter_rows(min_row=5, values_only=True):
         mon = clean_str(row[3] if len(row) > 3 else None) or clean_str(row[2] if len(row) > 2 else None)
-        loc = clean_str(row[5] if len(row) > 5 else None) or clean_str(row[4] if len(row) > 4 else None)
-        if mon and loc and mon.upper() not in ("POKEMON", "POKÉMON"):
-            encounters.append({
-                "location": loc.split(" - ")[-1].split(".")[0].strip()[:60] if "Lv." in loc else loc[:60],
-                "method": "Static / Special",
-                "time": "All",
-                "pokemon": mon,
-                "speciesId": resolve_species_id(mon, species_lookup),
-                "notes": loc,
-            })
+        raw_loc = clean_str(row[5] if len(row) > 5 else None) or clean_str(row[4] if len(row) > 4 else None)
+        if not mon or not raw_loc or mon.upper() in ("POKEMON", "POKÉMON"):
+            continue
+        is_form_change = any(k in raw_loc.lower() for k in ("evolve ", "give ", "interact with", "form change", "holding ", "use "))
+        loc_part = raw_loc
+        if " - " in raw_loc:
+            loc_part = raw_loc.split(" - ", 1)[1]
+        loc_clean = re.split(r"[.,;(]", loc_part)[0].strip()
+        if is_form_change and not any(k in loc_clean.lower() for k in ("route", "city", "town", "cave", "island", "forest", "tower", "lab", "mansion", "dojo", "safari", "mt.")):
+            loc_clean = "Evolution / Form Change"
+        encounters.append({
+            "location": loc_clean[:60] if loc_clean else "Special Encounter",
+            "method": "Static / Special",
+            "time": "All",
+            "pokemon": mon,
+            "speciesId": resolve_species_id(mon, species_lookup),
+            "notes": raw_loc,
+        })
 
     # 7. Egg Vendor & Game Corner
     ws = wb["Egg Vendor & Game Corner"]
@@ -983,7 +994,7 @@ def parse_locations(species_lookup: dict[str, int]) -> tuple[list[dict[str, Any]
             continue
         found_shards = [(c, clean_str(v)) for c, v in enumerate(row) if "SHARD" in clean_str(v).upper() and len(clean_str(v)) < 20]
         if found_shards:
-            shard_headers = {c: s.title() for c, s in found_shards}
+            shard_headers = {c: title_case(s) for c, s in found_shards}
             continue
         if shard_headers:
             for c, sh in shard_headers.items():
@@ -998,7 +1009,7 @@ def parse_locations(species_lookup: dict[str, int]) -> tuple[list[dict[str, Any]
                         "notes": f"Trade 1 {sh}",
                     })
         elif mode_eg == "Game Corner":
-            for c, v in enumerate(row):
+            for v in row:
                 txt = clean_str(v)
                 if txt and len(txt) < 28 and resolve_species_id(txt, species_lookup):
                     encounters.append({
@@ -1009,7 +1020,7 @@ def parse_locations(species_lookup: dict[str, int]) -> tuple[list[dict[str, Any]
                         "speciesId": resolve_species_id(txt, species_lookup),
                     })
 
-    # 8. Trades
+    # 8. Trades (stop cleanly before next header row so no bogus 'Reward' entries)
     ws = wb["Trades"]
     tgrid = list(ws.iter_rows(values_only=True))
     for r in range(len(tgrid)):
@@ -1020,9 +1031,13 @@ def parse_locations(species_lookup: dict[str, int]) -> tuple[list[dict[str, Any]
             for rr in range(r + 1, min(len(tgrid), r + 6)):
                 want = clean_str(tgrid[rr][c] if c < len(tgrid[rr]) else None)
                 give = clean_str(tgrid[rr][c + 4] if c + 4 < len(tgrid[rr]) else None) or clean_str(tgrid[rr][c + 3] if c + 3 < len(tgrid[rr]) else None)
+                if not want and not give:
+                    break
+                if want.lower().startswith("looking for") or give.lower() == "reward":
+                    break
                 if want and give:
                     encounters.append({
-                        "location": loc.title() if loc.isupper() else loc,
+                        "location": title_case(loc) if loc.isupper() else loc,
                         "method": "In-Game Trade",
                         "time": "All",
                         "pokemon": give,
@@ -1034,18 +1049,17 @@ def parse_locations(species_lookup: dict[str, int]) -> tuple[list[dict[str, Any]
     ws = wb["Gifts"]
     grows = list(ws.iter_rows(values_only=True))
     gift_loc = "Gift"
-    for r in range(len(grows)):
-        row = grows[r]
+    for row in grows:
         vals = [clean_str(x) for x in row if clean_str(x)]
         if len(vals) == 1 and vals[0].isupper() and len(vals[0]) > 3:
-            gift_loc = vals[0].title()
+            gift_loc = title_case(vals[0])
             continue
         if vals and vals[0].upper() == "POKEMON":
             continue
         mon = clean_str(row[3] if len(row) > 3 else None)
         req = clean_str(row[4] if len(row) > 4 else None)
         info = clean_str(row[8] if len(row) > 8 else None)
-        if mon and req:
+        if mon and req and mon != "???":
             encounters.append({
                 "location": gift_loc,
                 "method": "Gift",
@@ -1087,7 +1101,7 @@ def parse_locations(species_lookup: dict[str, int]) -> tuple[list[dict[str, Any]
 def parse_items_guide(move_lookup: dict[str, int]) -> dict[str, Any]:
     wb = openpyxl.load_workbook(RAW / "items_tms_tutors_4_1.xlsx", read_only=True, data_only=True)
 
-    # TMs & HMs
+    # TMs & HMs (use resolve_move_id so Supercell Slam / Draining Kiss link!)
     tms: list[dict[str, Any]] = []
     ws = wb["TMs & HMs"]
     for row in ws.iter_rows(min_row=2, values_only=True):
@@ -1096,9 +1110,9 @@ def parse_items_guide(move_lookup: dict[str, int]) -> dict[str, Any]:
         loc = clean_str(row[4] if len(row) > 4 else None) or clean_str(row[3] if len(row) > 3 else None)
         if tm_num and move:
             label = f"HM{tm_num}" if tm_num.upper().startswith("HM") else (tm_num if tm_num.upper().startswith("TM") else f"TM{tm_num.zfill(3)}")
-            tms.append({"tm": label, "move": move, "moveId": move_lookup.get(norm_key(move)), "location": loc})
+            tms.append({"tm": label, "move": move, "moveId": resolve_move_id(move, move_lookup), "location": loc})
 
-    # Move Tutors
+    # Move Tutors (cost is in column 13!)
     tutors: list[dict[str, Any]] = []
     ws = wb["Move Tutors"]
     cur_tutor: dict[str, Any] | None = None
@@ -1106,19 +1120,19 @@ def parse_items_guide(move_lookup: dict[str, int]) -> dict[str, Any]:
         loc = clean_str(row[0] if len(row) > 0 else None)
         npc = clean_str(row[2] if len(row) > 2 else None)
         mv = clean_str(row[7] if len(row) > 7 else None) or clean_str(row[5] if len(row) > 5 else None)
-        cost = clean_str(row[11] if len(row) > 11 else None)
+        cost = clean_str(row[13] if len(row) > 13 else None) or clean_str(row[11] if len(row) > 11 else None)
         if loc or npc:
             if cur_tutor and cur_tutor["moves"]:
                 tutors.append(cur_tutor)
             cur_tutor = {"location": loc.replace("\n", " "), "npc": npc.replace("\n", " "), "moves": [], "cost": cost or ""}
         if mv and cur_tutor is not None:
-            cur_tutor["moves"].append({"name": mv, "moveId": move_lookup.get(norm_key(mv))})
+            cur_tutor["moves"].append({"name": mv, "moveId": resolve_move_id(mv, move_lookup)})
         if cost and cur_tutor is not None and not cur_tutor["cost"]:
             cur_tutor["cost"] = cost
     if cur_tutor and cur_tutor["moves"]:
         tutors.append(cur_tutor)
 
-    # Overworld Items
+    # Overworld Items (split combined cells like "Gardevoirite\nCameruptite")
     overworld: list[dict[str, Any]] = []
     ws = wb["Overworld Items"]
     cur_area = "General"
@@ -1130,10 +1144,11 @@ def parse_items_guide(move_lookup: dict[str, int]) -> dict[str, Any]:
             cur_area = area_hdr
             continue
         if item and loc:
-            m = re.match(r"^(.*?)\s*\[([^\]]+)\]\s*$", item)
-            qty = m.group(2) if m else ""
-            item_clean = m.group(1).strip() if m else item
-            overworld.append({"item": item_clean, "qty": qty or None, "location": f"{cur_area} — {loc}", "category": cur_area})
+            for part in [p.strip() for p in item.split("\n") if p.strip()]:
+                m = re.match(r"^(.*?)\s*\[([^\]]+)\]\s*$", part)
+                qty = m.group(2) if m else ""
+                item_clean = m.group(1).strip() if m else part
+                overworld.append({"item": item_clean, "qty": qty or None, "location": f"{cur_area} — {loc}", "category": cur_area})
 
     # Mega Stones
     mega_stones: list[dict[str, Any]] = []
@@ -1164,28 +1179,28 @@ def parse_items_guide(move_lookup: dict[str, int]) -> dict[str, Any]:
         if zc and loc:
             z_crystals.append({"item": zc, "location": loc, "category": "Z-Crystal"})
 
-    # Shops
+    # Shops (shared stop-word tuple so CORNER stops Dept. Store Roof)
+    SHOP_KW = ("CITY", "TOWN", "DEPT", "ISLAND", "MART", "MANSION", "GATE", "CORNER", "CAFE", "ROAD", "HOUSE", "GYM", "LAB", "SILPH", "LEAGUE", "DOJO", "HQ", "TUNNEL", "STORE")
     shops: list[dict[str, Any]] = []
     ws = wb["Shops"]
     sgrid = list(ws.iter_rows(values_only=True))
-    # Detect shop blocks horizontally & vertically by finding bold uppercase titles
     shop_map: dict[tuple[int, int], dict[str, Any]] = {}
     for r in range(len(sgrid)):
         row = sgrid[r]
         for c in range(len(row)):
             txt = clean_str(row[c])
-            if txt and txt.isupper() and len(txt) >= 5 and any(k in txt for k in ("CITY", "TOWN", "DEPT", "ISLAND", "MART", "MANSION", "GATE", "CORNER", "CAFE", "ROAD", "HOUSE", "GYM", "LAB", "SILPH", "LEAGUE", "DOJO", "HQ", "TUNNEL", "STORE")):
+            if txt and txt.isupper() and len(txt) >= 5 and any(k in txt for k in SHOP_KW):
                 items_found: list[str] = []
                 for rr in range(r + 1, min(len(sgrid), r + 42)):
                     nxt = clean_str(sgrid[rr][c] if c < len(sgrid[rr]) else None)
                     nxt2 = clean_str(sgrid[rr][c + 1] if c + 1 < len(sgrid[rr]) else None)
                     cand = nxt2 or nxt
-                    if cand and cand.isupper() and len(cand) >= 5 and any(k in cand for k in ("CITY", "TOWN", "DEPT", "ISLAND", "MART", "STORE")):
+                    if cand and cand.isupper() and len(cand) >= 5 and any(k in cand for k in SHOP_KW):
                         break
                     if cand and len(cand) < 48 and not cand.startswith("http"):
                         items_found.append(cand)
                 if items_found:
-                    shop_map[(r, c)] = {"shop": txt.title(), "items": items_found}
+                    shop_map[(r, c)] = {"shop": title_case(txt), "items": items_found}
     shops = list(shop_map.values())
 
     # Care Packages
@@ -1198,17 +1213,17 @@ def parse_items_guide(move_lookup: dict[str, int]) -> dict[str, Any]:
         if c4 and c4.isupper() and len(c4) > 3:
             if cur_pkg and cur_pkg["items"]:
                 care_packages.append(cur_pkg)
-            cur_pkg = {"milestone": c4.title(), "items": []}
+            cur_pkg = {"milestone": title_case(c4), "items": []}
             continue
         if cur_pkg is not None:
-            for c in range(len(row)):
-                it = clean_str(row[c])
+            for v in row:
+                it = clean_str(v)
                 if it and "[" in it and "]" in it:
                     cur_pkg["items"].append(it)
     if cur_pkg and cur_pkg["items"]:
         care_packages.append(cur_pkg)
 
-    # Other Useful Items
+    # Other Useful Items (catch headings like "NUGGETS -Sell for money." and "TERRAIN SEEDS")
     useful_items: list[dict[str, Any]] = []
     ws = wb["Other Useful Items"]
     ugrid = list(ws.iter_rows(values_only=True))
@@ -1216,7 +1231,7 @@ def parse_items_guide(move_lookup: dict[str, int]) -> dict[str, Any]:
     cur_cols: dict[int, dict[str, Any]] = {}
     for row in ugrid:
         c2 = clean_str(row[2] if len(row) > 2 else None)
-        if c2 and " - " in c2:
+        if c2 and (("-" in c2 and c2.split("-", 1)[0].strip().isupper()) or (c2.isupper() and len(c2) > 5)):
             if cur_h:
                 useful_items.append({"heading": cur_h, "groups": list(cur_cols.values())})
             cur_h = c2
@@ -1228,7 +1243,7 @@ def parse_items_guide(move_lookup: dict[str, int]) -> dict[str, Any]:
                 if not t:
                     continue
                 if t.isupper() and len(t) > 2:
-                    cur_cols[c] = {"label": t.title(), "items": []}
+                    cur_cols[c] = {"label": title_case(t), "items": []}
                 elif c in cur_cols:
                     cur_cols[c]["items"].append(t)
     if cur_h:
@@ -1249,75 +1264,73 @@ def parse_items_guide(move_lookup: dict[str, int]) -> dict[str, Any]:
 
 def parse_wonder_eggs(species_lookup: dict[str, int]) -> dict[str, Any]:
     wb = openpyxl.load_workbook(RAW / "wonder_eggs_4_1.xlsx", read_only=True, data_only=True)
-    ws_info = wb["Info"]
-    info = [clean_str(r[1]) for r in ws_info.iter_rows(values_only=True) if len(r) > 1 and clean_str(r[1])]
-    ws = wb["List of Pokémon"]
-    grid = list(ws.iter_rows(values_only=True))
+    info = [clean_str(r[1]) for r in wb["Info"].iter_rows(values_only=True) if len(r) > 1 and clean_str(r[1])]
+    grid = list(wb["List of Pokémon"].iter_rows(values_only=True))
     pools: list[dict[str, Any]] = []
     hdr_row = grid[2] if len(grid) > 2 else []
-    pool_cols = [(c, clean_str(v).replace("\n", " ")) for c, v in enumerate(hdr_row) if clean_str(v)]
-    for c, name in pool_cols:
-        mons: list[dict[str, Any]] = []
+    for c, name in [(c, clean_str(v).replace("\n", " ")) for c, v in enumerate(hdr_row) if clean_str(v)]:
+        mons = []
         for r in range(3, len(grid)):
             mon = clean_str(grid[r][c + 1] if c + 1 < len(grid[r]) else None) or clean_str(grid[r][c] if c < len(grid[r]) else None)
             if mon:
                 mons.append({"name": mon, "speciesId": resolve_species_id(mon, species_lookup)})
         if mons:
-            pools.append({"name": name.title(), "pokemon": mons})
+            pools.append({"name": title_case(name), "pokemon": mons})
     wb.close()
     return {"info": info, "pools": pools}
 
 
 def parse_restrictions() -> dict[str, Any]:
     wb = openpyxl.load_workbook(RAW / "hardcore_4_1.xlsx", read_only=True, data_only=True)
-    ws = wb["Main"]
-    grid = list(ws.iter_rows(values_only=True))
+    grid = list(wb["Main"].iter_rows(values_only=True))
 
     def cell(r: int, c: int) -> str:
-        if 0 <= r < len(grid) and 0 <= c < len(grid[r]):
-            return clean_str(grid[r][c])
-        return ""
+        return clean_str(grid[r][c]) if 0 <= r < len(grid) and 0 <= c < len(grid[r]) else ""
 
-    general: list[str] = []
-    for r in range(9, 41):
-        t = cell(r, 4)
-        if t:
-            general.append(t)
+    general = [cell(r, 4) for r in range(9, 41) if cell(r, 4)]
 
     ability_changes: list[dict[str, str]] = []
+    pokemon_ability_changes: list[dict[str, str]] = []
     banned_abilities: list[str] = []
-    # General banned -> replacement table (R101-R135)
-    last_repl = ""
+
+    # Table 1 (cols 0..6 -> arrow -> replacement)
+    last_repl_left = ""
+    last_repl_right = ""
     for r in range(101, 136):
-        b = cell(r, 1) or cell(r, 0)
-        # actual cols based on inspection: R102 col 2/3 banned? check dynamically
         row = grid[r] if r < len(grid) else []
-        arrow_c = next((c for c, v in enumerate(row) if clean_str(v) == "->" and c < 10), None)
-        if arrow_c is not None and arrow_c + 1 < len(row):
-            repl = clean_str(row[arrow_c + 1])
+        arrow_l = next((c for c, v in enumerate(row) if clean_str(v) == "->" and c < 12), None)
+        if arrow_l is not None and arrow_l + 1 < len(row):
+            repl = clean_str(row[arrow_l + 1])
             if repl:
-                last_repl = repl
-        # Find left-side ability names
+                last_repl_left = repl
         for c in range(0, 6):
             v = cell(r, c)
             if v and v not in ("->", "BANNED", "CHANGE"):
-                ability_changes.append({"banned": v, "replacement": last_repl or "Changed"})
+                ability_changes.append({"banned": v, "replacement": last_repl_left or "Changed"})
                 break
-        # Right-side banned abilities (~cols 11..20)
-        for c in range(11, 19):
-            v = cell(r, c)
-            if v and v not in ("->", "BANNED", "CHANGE"):
-                banned_abilities.append(v)
-                break
-        # Specific Pokémon overrides (col 30 -> col 35)
+
+        # Table 2 (cols 16 -> col 20 '->' -> col 21 replacement!)
+        ab2 = cell(r, 16)
+        arr2 = cell(r, 20)
+        rep2 = cell(r, 21)
+        if arr2 == "->" and rep2:
+            last_repl_right = rep2
+        if ab2 and ab2 not in ("->", "BANNED", "CHANGE"):
+            if rep2:
+                ability_changes.append({"banned": ab2, "replacement": rep2})
+            elif last_repl_right and r <= 130:
+                ability_changes.append({"banned": ab2, "replacement": last_repl_right})
+            else:
+                banned_abilities.append(ab2)
+
+        # Table 3: Pokémon-specific overrides (cols 30 -> 35)
         sp_b = cell(r, 30)
         sp_c = cell(r, 35)
         if sp_b and sp_c:
-            ability_changes.append({"banned": sp_b, "replacement": sp_c})
+            pokemon_ability_changes.append({"target": sp_b, "replacement": sp_c})
         elif sp_b and "keeps" in sp_b.lower():
-            ability_changes.append({"banned": sp_b, "replacement": "Unchanged"})
+            pokemon_ability_changes.append({"target": sp_b, "replacement": "Unchanged"})
 
-    # Banned Moves (R139-R185)
     banned_moves_map: dict[str, list[str]] = {
         "Physical": [],
         "Special": [],
@@ -1329,16 +1342,10 @@ def parse_restrictions() -> dict[str, Any]:
     for r in range(139, len(grid)):
         phys = cell(r, 4)
         if phys:
-            if r <= 147:
-                banned_moves_map["Physical"].append(phys)
-            elif r >= 149:
-                banned_moves_map["Terrain / Weather"].append(phys)
+            banned_moves_map["Physical" if r <= 147 else "Terrain / Weather"].append(phys)
         spec = cell(r, 10)
         if spec:
-            if r <= 147:
-                banned_moves_map["Special"].append(spec)
-            elif r >= 149:
-                banned_moves_map["Hazards"].append(spec)
+            banned_moves_map["Special" if r <= 147 else "Hazards"].append(spec)
         setup = cell(r, 17)
         if setup and setup.upper() != "SET UP":
             banned_moves_map["Setup"].append(setup)
@@ -1346,20 +1353,18 @@ def parse_restrictions() -> dict[str, Any]:
         if other and other.upper() != "OTHER":
             banned_moves_map["Other"].append(other.replace("\n", " "))
 
-    allowed_toxic_seed: list[str] = []
-    for r in range(141, len(grid)):
-        for c in (32, 38, 44, 50, 56):
-            v = cell(r, c)
-            if v:
-                allowed_toxic_seed.append(v)
+    allowed_toxic_seed = [
+        cell(r, c) for r in range(141, len(grid)) for c in (32, 38, 44, 50, 56) if cell(r, c)
+    ]
 
     wb.close()
     return {
         "generalChanges": general,
         "abilityChanges": ability_changes,
+        "pokemonAbilityChanges": pokemon_ability_changes,
         "bannedAbilities": sorted(set(banned_abilities)),
         "bannedMoves": [{"category": k, "moves": v} for k, v in banned_moves_map.items() if v],
-        "bannedPokemon": allowed_toxic_seed,  # Note: labeled as Toxic & Leech Seed Allowed Subpar Pokémon in UI
+        "bannedPokemon": allowed_toxic_seed,
     }
 
 
@@ -1377,13 +1382,9 @@ def main() -> None:
     raw_tutor_moves = raw_dex["tutorMoves"]
     raw_species = raw_dex["species"]
 
-    types = [
-        {"id": int(k), "name": v["name"], "color": v["color"], "matchup": v["matchup"]}
-        for k, v in raw_types.items()
-    ]
+    types = [{"id": int(k), "name": v["name"], "color": v["color"], "matchup": v["matchup"]} for k, v in raw_types.items()]
     types.sort(key=lambda t: t["name"])
 
-    # Parse markdown guides + restrictions + items + locations + eggs first so we can enrich cross-references
     evo_md = (RAW / "evolutions_4_1.md").read_text(encoding="utf-8")
     followers_md, followers_list, follower_items, follower_npcs = parse_followers_md()
     level_caps, secret_codes, emulators, external_links = parse_useful_links_md()
@@ -1391,7 +1392,7 @@ def main() -> None:
     changelog_40_md = (RAW / "changelog_up_to_4_0.md").read_text(encoding="utf-8")
     restrictions = parse_restrictions()
 
-    # Build moves & lookup
+    # Moves
     moves_list: list[dict[str, Any]] = []
     move_lookup: dict[str, int] = {}
     banned_move_lookup: dict[str, str] = {}
@@ -1421,9 +1422,7 @@ def main() -> None:
         move_lookup[norm_key(name)] = mid
     moves_list.sort(key=lambda m: m["name"])
 
-    # Items guide (TMs, tutors, overworld, mega stones, z-crystals, shops, care packages)
     items_guide = parse_items_guide(move_lookup)
-    # Cross-attach TM & tutor locations back onto moves
     moves_by_id = {m["id"]: m for m in moves_list}
     for tm in items_guide["tms"]:
         mid = tm.get("moveId")
@@ -1440,47 +1439,46 @@ def main() -> None:
                     "cost": tut.get("cost", ""),
                 })
 
-    # Build abilities & lookup
+    # Abilities (index ALL secondary names in v["names"]!)
     abilities_list: list[dict[str, Any]] = []
     ability_lookup: dict[str, int] = {}
     banned_ab_set = {norm_key(x) for x in restrictions["bannedAbilities"]}
     changed_ab_map = {norm_key(x["banned"]): x["replacement"] for x in restrictions["abilityChanges"]}
     for k, v in raw_abilities.items():
         aid = int(k)
-        names = v.get("names", [])
-        name = clean_str(names[0] if names else "")
-        if not name or name.startswith("-"):
+        names = [clean_str(n) for n in v.get("names", []) if clean_str(n)]
+        if not names or names[0].startswith("-"):
             continue
-        nk = norm_key(name)
-        r_status = "banned" if nk in banned_ab_set else ("changed" if nk in changed_ab_map else None)
+        aliases = names[1:]
+        r_status = None
+        r_repl = None
+        for nm in names:
+            nk = norm_key(nm)
+            if nk in changed_ab_map:
+                r_status, r_repl = "changed", changed_ab_map[nk]
+                break
+            if nk in banned_ab_set:
+                r_status = "banned"
         abilities_list.append({
             "id": aid,
-            "name": name,
+            "name": names[0],
+            "aliases": aliases if aliases else None,
             "description": clean_str(v.get("description", "")),
             "restrictedStatus": r_status,
-            "restrictedReplacement": changed_ab_map.get(nk),
+            "restrictedReplacement": r_repl,
         })
-        ability_lookup[nk] = aid
+        for nm in names:
+            ability_lookup[norm_key(nm)] = aid
     abilities_list.sort(key=lambda a: a["name"])
 
-    # Items from data.js
-    items_list: list[dict[str, Any]] = []
-    for k, v in raw_items.items():
-        iid = int(k)
-        name = clean_str(v.get("name", ""))
-        if not name or name.startswith("-"):
-            continue
-        items_list.append({
-            "id": iid,
-            "name": name,
-            "description": clean_str(v.get("description", "")),
-            "slug": slugify(name),
-        })
+    items_list = [
+        {"id": int(k), "name": clean_str(v.get("name", "")), "description": clean_str(v.get("description", "")), "slug": slugify(clean_str(v.get("name", "")))}
+        for k, v in raw_items.items()
+        if clean_str(v.get("name", "")) and not clean_str(v.get("name", "")).startswith("-")
+    ]
 
-    # Follower lookup
     follower_set = {norm_key(f) for f in followers_list}
 
-    # Build species
     species_list: list[dict[str, Any]] = []
     pre_evo_map: dict[int, int] = {}
     for k, v in raw_species.items():
@@ -1503,30 +1501,19 @@ def main() -> None:
             if aid and aid not in seen_a and aid in raw_abilities:
                 seen_a.add(aid)
                 abilities_out.append({"id": aid, "hidden": i == 2})
-        # egg groups
         egs = []
         for eg in v.get("eggGroup", []):
             egn = raw_egg_groups.get(eg, "")
             if egn and egn != "None" and egn not in egs:
                 egs.append(egn)
-        # held items
         h_items = []
         for hi in v.get("items", []):
             if hi and hi in raw_items:
                 hn = clean_str(raw_items[hi].get("name", ""))
                 if hn and hn not in h_items:
                     h_items.append(hn)
-        # TM / Tutor move IDs resolved via tmMoves / tutorMoves dicts
-        tm_mids = []
-        for idx_tm in v.get("tmMoves", []):
-            mid = raw_tm_moves.get(idx_tm)
-            if mid and mid in moves_by_id:
-                tm_mids.append(int(mid))
-        tut_mids = []
-        for idx_tut in v.get("tutorMoves", []):
-            mid = raw_tutor_moves.get(idx_tut)
-            if mid and mid in moves_by_id:
-                tut_mids.append(int(mid))
+        tm_mids = [int(raw_tm_moves[i]) for i in v.get("tmMoves", []) if raw_tm_moves.get(i) in moves_by_id]
+        tut_mids = [int(raw_tutor_moves[i]) for i in v.get("tutorMoves", []) if raw_tutor_moves.get(i) in moves_by_id]
         egg_mids = [int(mid) for mid in v.get("eggMoves", []) if int(mid) in moves_by_id]
         lvl_moves = [[int(m), int(lv)] for m, lv in v.get("levelupMoves", []) if int(m) in moves_by_id]
         evos_out = []
@@ -1562,7 +1549,7 @@ def main() -> None:
             "tutorMoves": sorted(set(tut_mids)),
             "eggMoves": sorted(set(egg_mids)),
             "evolutions": evos_out,
-            "ancestorId": int(v["ancestor"]) if "ancestor" in v and v["ancestor"] else sid,
+            "ancestorId": int(v["ancestor"]) if v.get("ancestor") else sid,
             "spriteId": sid if sid in saved_sprites else None,
             "follower": norm_key(raw_key) in follower_set or norm_key(display_name) in follower_set,
         })
@@ -1574,27 +1561,17 @@ def main() -> None:
     species_list.sort(key=lambda s: (s["dexId"], s["isMega"], s["isRegional"], s["id"]))
     species_lookup = build_name_lookup(species_list)
 
-    # Locations & Unobtainables
     locations, unobtainables = parse_locations(species_lookup)
     unob_keys = {norm_key(u) for u in unobtainables}
     for s in species_list:
         if norm_key(s["key"]) in unob_keys or norm_key(s["displayName"]) in unob_keys:
             s["unobtainable"] = True
 
-    # Wonder Eggs
     wonder_eggs = parse_wonder_eggs(species_lookup)
 
-    # Bosses (Default & Hardcore)
     boss_tabs = [
-        "Kanto Leaders",
-        "Kanto Rematch",
-        "Johto Leaders",
-        "Rivals",
-        "Team Rocket",
-        "Mini Bosses",
-        "Optional Bosses",
-        "Indigo League",
-        "Postgame",
+        "Kanto Leaders", "Kanto Rematch", "Johto Leaders", "Rivals",
+        "Team Rocket", "Mini Bosses", "Optional Bosses", "Indigo League", "Postgame",
     ]
     all_bosses: list[dict[str, Any]] = []
     trainer_order: list[dict[str, Any]] = []
@@ -1644,7 +1621,16 @@ def main() -> None:
     dump("restrictions.json", restrictions)
     dump("guides.json", guides)
 
-    print(f"\nDONE! species={len(species_list)}, moves={len(moves_list)}, abilities={len(abilities_list)}, bosses={len(all_bosses)}, locations={len(locations)}, tms={len(items_guide['tms'])}, tutors={len(items_guide['tutors'])}, megaStones={len(items_guide['megaStones'])}")
+    # Validation summary
+    unres_moves = sorted(set(mv for b in all_bosses for m in b["team"] for mv, mid in zip(m["moves"], m["moveIds"]) if mid is None))
+    unres_abs = sorted(set(m["ability"] for b in all_bosses for m in b["team"] if m["abilityId"] is None))
+    unres_tms = [t["tm"] + " " + t["move"] for t in items_guide["tms"] if t["moveId"] is None]
+    reward_trades = [e for e in locations if e["pokemon"].lower() == "reward"]
+    print(f"\nDONE! species={len(species_list)}, moves={len(moves_list)}, abilities={len(abilities_list)}, bosses={len(all_bosses)}, locations={len(locations)}, tms={len(items_guide['tms'])}, tutors_with_cost={sum(1 for t in items_guide['tutors'] if t.get('cost'))}/{len(items_guide['tutors'])}")
+    print(f"QA: unres_boss_moves={len(unres_moves)} {unres_moves[:10]}")
+    print(f"QA: unres_boss_abilities={len(unres_abs)} {unres_abs[:15]}")
+    print(f"QA: unres_tms={len(unres_tms)} {unres_tms}")
+    print(f"QA: bogus_reward_trades={len(reward_trades)}")
 
 
 if __name__ == "__main__":

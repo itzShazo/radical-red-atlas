@@ -4,6 +4,7 @@ import {
   BookOpen,
   Compass,
   Egg,
+  EyeOff,
   KeyRound,
   MapPin,
   Search,
@@ -14,7 +15,7 @@ import {
 } from 'lucide-react';
 import { useAtlas } from '../context/AtlasContext';
 import { getCrossRefs } from '../lib/data';
-import { cn, formatDexNum, normalizeText, slugRoute } from '../lib/utils';
+import { cn, formatDexNum, matchesDexQuery, normalizeText, slugRoute } from '../lib/utils';
 import { PokemonSprite } from './ui';
 
 type ResultCategory = 'all' | 'pokemon' | 'bosses' | 'locations' | 'moves' | 'abilities' | 'items' | 'codes';
@@ -27,6 +28,7 @@ interface SearchResult {
   to: string;
   spriteId?: number | null;
   badge?: string;
+  rank: number;
 }
 
 const CAT_LABELS: { id: ResultCategory; label: string }[] = [
@@ -40,10 +42,20 @@ const CAT_LABELS: { id: ResultCategory; label: string }[] = [
   { id: 'codes', label: 'Codes' },
 ];
 
+function scoreMatch(text: string, q: string): number {
+  const n = normalizeText(text);
+  if (n === q) return 0;
+  if (n.startsWith(q)) return 1;
+  if (n.includes(` ${q}`)) return 2;
+  if (n.includes(q)) return 3;
+  return 99;
+}
+
 export const CommandPalette: React.FC = () => {
-  const { data, searchOpen, setSearchOpen, mode } = useAtlas();
+  const { data, searchOpen, setSearchOpen, mode, hideSpoilers, revealedSpoilers } = useAtlas();
   const navigate = useNavigate();
   const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState('');
   const [cat, setCat] = useState<ResultCategory>('all');
   const [activeIdx, setActiveIdx] = useState(0);
@@ -64,29 +76,37 @@ export const CommandPalette: React.FC = () => {
     if (!data || !refs) return [];
     const q = normalizeText(query);
     if (!q) {
+      const megaX = data.species.find((s) => s.key === 'Charizard-Mega-X');
       return [
-        { id: 'q-dex', category: 'pokemon', title: 'Charizard (Mega X)', subtitle: 'Pokédex #006 · Fire / Dragon', to: '/pokedex/6', badge: 'Quick' },
-        { id: 'q-boss', category: 'bosses', title: 'Gym Leader Brock', subtitle: 'Pewter City · First Gym Cap', to: '/bosses', badge: 'Quick' },
-        { id: 'q-loc', category: 'locations', title: 'Route 1', subtitle: 'Grass / Cave Day & Night encounters', to: `/locations/${slugRoute('Route 1')}`, badge: 'Quick' },
-        { id: 'q-tm', category: 'items', title: 'TMs, Move Tutors & Mega Stones', subtitle: '120 TMs · 16 Tutors · 62 Mega Stones', to: '/items', badge: 'Quick' },
-        { id: 'q-egg', category: 'items', title: 'Wonder Egg Pools', subtitle: 'Pewter, Cerulean/Vermilion, Paldea & Sevii', to: '/eggs', badge: 'Quick' },
-        { id: 'q-code', category: 'codes', title: 'Woyaopp', subtitle: 'NES Code · Infinite Rare Candies + Pomeg Berries', to: '/guides?tab=codes', badge: 'Code' },
+        {
+          id: 'q-dex',
+          category: 'pokemon',
+          title: 'Charizard (Mega X)',
+          subtitle: 'Pokédex #006 · Fire / Dragon',
+          to: `/pokedex/${megaX?.id ?? 870}`,
+          spriteId: megaX?.spriteId ?? 870,
+          badge: 'Mega',
+          rank: 0,
+        },
+        { id: 'q-boss', category: 'bosses', title: 'Gym Leader Brock', subtitle: 'Pewter City · First Gym Cap', to: '/bosses', badge: 'Quick', rank: 0 },
+        { id: 'q-loc', category: 'locations', title: 'Route 1', subtitle: 'Grass / Cave Day & Night encounters', to: `/locations/${slugRoute('Route 1')}`, badge: 'Quick', rank: 0 },
+        { id: 'q-tm', category: 'items', title: 'TMs, Move Tutors & Mega Stones', subtitle: `${data.itemsGuide.tms.length} TMs · ${data.itemsGuide.tutors.length} Tutors · ${data.itemsGuide.megaStones.length} Mega Stones`, to: '/items', badge: 'Quick', rank: 0 },
+        { id: 'q-egg', category: 'items', title: 'Wonder Egg Pools', subtitle: 'Pewter, Cerulean/Vermilion, Paldea & Sevii', to: '/eggs', badge: 'Quick', rank: 0 },
+        { id: 'q-code', category: 'codes', title: 'Woyaopp', subtitle: 'NES Code · Infinite Rare Candies + Pomeg Berries', to: '/guides?tab=codes', badge: 'Code', rank: 0 },
       ];
     }
 
     const out: SearchResult[] = [];
-    const push = (r: SearchResult) => out.push(r);
+    const targetMode = mode === 'hardcore' ? 'hardcore' : 'default';
 
     if (cat === 'all' || cat === 'pokemon') {
-      let c = 0;
+      const bucket: SearchResult[] = [];
       for (const s of data.species) {
-        if (
-          normalizeText(s.displayName).includes(q) ||
-          normalizeText(s.key).includes(q) ||
-          String(s.dexId) === q
-        ) {
+        const dexHit = matchesDexQuery(s.dexId, query);
+        const r = dexHit ? 0 : Math.min(scoreMatch(s.displayName, q), scoreMatch(s.key, q));
+        if (r < 99) {
           const tnames = s.types.map((t) => data.typesById[t]?.name).filter(Boolean).join(' / ');
-          push({
+          bucket.push({
             id: `p-${s.id}`,
             category: 'pokemon',
             title: s.displayName,
@@ -94,149 +114,227 @@ export const CommandPalette: React.FC = () => {
             to: `/pokedex/${s.id}`,
             spriteId: s.spriteId,
             badge: s.isSevii ? 'Sevii' : s.isMega ? 'Mega' : undefined,
+            rank: r,
           });
-          if (++c >= (cat === 'all' ? 8 : 30)) break;
         }
       }
+      bucket.sort((a, b) => a.rank - b.rank || a.title.localeCompare(b.title));
+      out.push(...bucket.slice(0, cat === 'all' ? 8 : 30));
     }
 
     if (cat === 'all' || cat === 'bosses') {
-      const targetMode = mode === 'hardcore' ? 'hardcore' : 'default';
-      let c = 0;
+      const bucket: SearchResult[] = [];
       for (const b of data.bosses) {
-        if (b.mode !== targetMode && cat === 'all') continue;
-        if (
-          normalizeText(b.displayName).includes(q) ||
-          normalizeText(b.category).includes(q) ||
-          (b.subtitle && normalizeText(b.subtitle).includes(q))
-        ) {
-          push({
+        if (b.mode !== targetMode) continue;
+        const hidden = hideSpoilers && b.spoiler && !revealedSpoilers.has(b.id);
+        if (hidden) {
+          // Only match category if spoiler-hidden so names don't leak
+          if (scoreMatch(b.category, q) < 99) {
+            bucket.push({
+              id: `b-${b.id}`,
+              category: 'bosses',
+              title: `${b.category} (Spoiler Boss)`,
+              subtitle: `${b.mode === 'hardcore' ? 'Hardcore' : 'Default'} · Open to reveal`,
+              to: `/bosses/${b.id}`,
+              badge: 'Spoiler',
+              rank: 3,
+            });
+          }
+          continue;
+        }
+        const r = Math.min(scoreMatch(b.displayName, q), scoreMatch(b.category, q), b.subtitle ? scoreMatch(b.subtitle, q) : 99);
+        if (r < 99) {
+          bucket.push({
             id: `b-${b.id}`,
             category: 'bosses',
             title: b.displayName,
             subtitle: `${b.mode === 'hardcore' ? 'Hardcore' : 'Default'} · ${b.category}${b.subtitle ? ` · ${b.subtitle}` : ''}`,
             to: `/bosses/${b.id}`,
             badge: `${b.team.length} mons`,
+            rank: r,
           });
-          if (++c >= (cat === 'all' ? 6 : 25)) break;
         }
       }
+      bucket.sort((a, b) => a.rank - b.rank || a.title.localeCompare(b.title));
+      out.push(...bucket.slice(0, cat === 'all' ? 6 : 25));
     }
 
     if (cat === 'all' || cat === 'locations') {
-      let c = 0;
+      const bucket: SearchResult[] = [];
       for (const loc of refs.locationsList) {
-        if (normalizeText(loc.name).includes(q)) {
-          push({
+        const r = scoreMatch(loc.name, q);
+        if (r < 99) {
+          bucket.push({
             id: `l-${loc.name}`,
             category: 'locations',
             title: loc.name,
             subtitle: `${loc.encounters.length} encounters · ${loc.methods.slice(0, 3).join(', ')}`,
             to: `/locations/${slugRoute(loc.name)}`,
+            rank: r,
           });
-          if (++c >= (cat === 'all' ? 6 : 25)) break;
         }
       }
+      bucket.sort((a, b) => a.rank - b.rank || a.title.localeCompare(b.title));
+      out.push(...bucket.slice(0, cat === 'all' ? 6 : 25));
     }
 
     if (cat === 'all' || cat === 'moves') {
-      let c = 0;
+      const bucket: SearchResult[] = [];
       for (const m of data.moves) {
-        if (normalizeText(m.name).includes(q) || (m.tm && normalizeText(m.tm).includes(q))) {
+        const r = Math.min(
+          scoreMatch(m.name, q),
+          m.tm ? scoreMatch(m.tm, q) : 99,
+          normalizeText(m.description).includes(q) ? 4 : 99,
+        );
+        if (r < 99) {
           const tn = data.typesById[m.type]?.name || '';
-          push({
+          const pow = m.power <= 0 ? '—' : m.power === 1 ? 'Var' : String(m.power);
+          bucket.push({
             id: `m-${m.id}`,
             category: 'moves',
             title: m.name,
-            subtitle: `${tn} · Pow ${m.power || '—'} · Acc ${m.accuracy || '—'}${m.tm ? ` · ${m.tm}` : ''}`,
+            subtitle: `${tn} · Pow ${pow} · Acc ${m.accuracy || '—'}${m.tm ? ` · ${m.tm}` : ''}`,
             to: `/moves/${m.id}`,
             badge: m.tm || undefined,
+            rank: r,
           });
-          if (++c >= (cat === 'all' ? 6 : 25)) break;
         }
       }
+      bucket.sort((a, b) => a.rank - b.rank || a.title.localeCompare(b.title));
+      out.push(...bucket.slice(0, cat === 'all' ? 6 : 25));
     }
 
     if (cat === 'all' || cat === 'abilities') {
-      let c = 0;
+      const bucket: SearchResult[] = [];
       for (const a of data.abilities) {
-        if (normalizeText(a.name).includes(q) || normalizeText(a.description).includes(q)) {
-          push({
+        const aliasRank = a.aliases?.length ? Math.min(...a.aliases.map((al) => scoreMatch(al, q))) : 99;
+        const r = Math.min(scoreMatch(a.name, q), aliasRank, normalizeText(a.description).includes(q) ? 4 : 99);
+        if (r < 99) {
+          bucket.push({
             id: `a-${a.id}`,
             category: 'abilities',
             title: a.name,
             subtitle: a.description.slice(0, 75),
             to: `/abilities/${a.id}`,
             badge: a.restrictedStatus === 'banned' ? 'Banned' : a.restrictedStatus === 'changed' ? 'Changed' : undefined,
+            rank: r,
           });
-          if (++c >= (cat === 'all' ? 5 : 25)) break;
         }
       }
+      bucket.sort((a, b) => a.rank - b.rank || a.title.localeCompare(b.title));
+      out.push(...bucket.slice(0, cat === 'all' ? 5 : 25));
     }
 
     if (cat === 'all' || cat === 'items') {
-      let c = 0;
+      const tmHits: SearchResult[] = [];
       for (const tm of data.itemsGuide.tms) {
-        if (normalizeText(tm.tm).includes(q) || normalizeText(tm.move).includes(q) || normalizeText(tm.location).includes(q)) {
-          push({
+        const r = Math.min(scoreMatch(tm.tm, q), scoreMatch(tm.move, q), normalizeText(tm.location).includes(q) ? 4 : 99);
+        if (r < 99) {
+          tmHits.push({
             id: `tm-${tm.tm}`,
             category: 'items',
             title: `${tm.tm} — ${tm.move}`,
             subtitle: tm.location,
             to: `/items?tab=tms&q=${encodeURIComponent(tm.tm)}`,
+            rank: r,
           });
-          if (++c >= 6) break;
         }
       }
+      const megaHits: SearchResult[] = [];
       for (const ms of data.itemsGuide.megaStones) {
-        if (normalizeText(ms.item).includes(q) || normalizeText(ms.location).includes(q)) {
-          push({
+        const r = Math.min(scoreMatch(ms.item, q), normalizeText(ms.location).includes(q) ? 4 : 99);
+        if (r < 99) {
+          megaHits.push({
             id: `ms-${ms.item}`,
             category: 'items',
             title: ms.item,
             subtitle: ms.location.replace(/\n/g, ' ').slice(0, 80),
             to: `/items?tab=mega&q=${encodeURIComponent(ms.item)}`,
             badge: 'Mega',
+            rank: r,
           });
-          if (++c >= (cat === 'all' ? 8 : 25)) break;
         }
       }
-      for (const it of data.itemsGuide.overworld) {
-        if (c >= (cat === 'all' ? 10 : 30)) break;
-        if (normalizeText(it.item).includes(q)) {
-          push({
-            id: `ov-${it.item}-${c}`,
+      const zHits: SearchResult[] = [];
+      for (const z of data.itemsGuide.zCrystals) {
+        const r = Math.min(scoreMatch(z.item, q), normalizeText(z.location).includes(q) ? 4 : 99);
+        if (r < 99) {
+          zHits.push({
+            id: `z-${z.item}`,
+            category: 'items',
+            title: z.item,
+            subtitle: z.location,
+            to: `/items?tab=z&q=${encodeURIComponent(z.item)}`,
+            badge: 'Z-Crystal',
+            rank: r,
+          });
+        }
+      }
+      const ovHits: SearchResult[] = [];
+      for (let i = 0; i < data.itemsGuide.overworld.length; i++) {
+        const it = data.itemsGuide.overworld[i];
+        const r = Math.min(scoreMatch(it.item, q), normalizeText(it.location).includes(q) ? 4 : 99);
+        if (r < 99) {
+          ovHits.push({
+            id: `ov-${it.item}-${i}`,
             category: 'items',
             title: it.item + (it.qty ? ` [${it.qty}]` : ''),
             subtitle: it.location.slice(0, 80),
             to: `/items?tab=overworld&q=${encodeURIComponent(it.item)}`,
+            rank: r,
           });
-          c++;
         }
       }
+      const tutHits: SearchResult[] = [];
+      for (let i = 0; i < data.itemsGuide.tutors.length; i++) {
+        const tut = data.itemsGuide.tutors[i];
+        const hitMove = tut.moves.find((m) => normalizeText(m.name).includes(q));
+        if (hitMove || normalizeText(tut.location).includes(q) || normalizeText(tut.npc).includes(q)) {
+          tutHits.push({
+            id: `tut-${i}`,
+            category: 'items',
+            title: `Tutor: ${tut.npc} (${tut.location.slice(0, 32)})`,
+            subtitle: tut.moves.map((m) => m.name).join(', ').slice(0, 80),
+            to: `/items?tab=tutors&q=${encodeURIComponent(hitMove ? hitMove.name : tut.location)}`,
+            badge: 'Tutor',
+            rank: hitMove ? 2 : 4,
+          });
+        }
+      }
+      const perBucket = cat === 'all' ? 4 : 15;
+      out.push(...tmHits.slice(0, perBucket), ...megaHits.slice(0, perBucket), ...zHits.slice(0, perBucket), ...tutHits.slice(0, perBucket), ...ovHits.slice(0, perBucket));
     }
 
     if (cat === 'all' || cat === 'codes') {
+      const codeHits: SearchResult[] = [];
       for (const sc of data.guides.secretCodes) {
-        if (normalizeText(sc.code).includes(q) || normalizeText(sc.description).includes(q)) {
-          push({
+        const r = Math.min(scoreMatch(sc.code, q), normalizeText(sc.description).includes(q) ? 4 : 99);
+        if (r < 99) {
+          codeHits.push({
             id: `c-${sc.code}`,
             category: 'codes',
             title: sc.code,
             subtitle: `${sc.place} · ${sc.description.slice(0, 68)}`,
             to: '/guides?tab=codes',
             badge: sc.category,
+            rank: r,
           });
         }
       }
+      out.push(...codeHits.slice(0, cat === 'all' ? 5 : 30));
     }
 
-    return out;
-  }, [data, refs, query, cat, mode]);
+    return cat === 'all' ? out.sort((a, b) => a.rank - b.rank) : out;
+  }, [data, refs, query, cat, mode, hideSpoilers, revealedSpoilers]);
 
   useEffect(() => {
     setActiveIdx(0);
   }, [query, cat]);
+
+  useEffect(() => {
+    const active = listRef.current?.querySelector(`[data-idx="${activeIdx}"]`);
+    if (active) active.scrollIntoView({ block: 'nearest' });
+  }, [activeIdx]);
 
   if (!searchOpen) return null;
 
@@ -245,24 +343,17 @@ export const CommandPalette: React.FC = () => {
     navigate(r.to);
   };
 
-  const iconFor = (c: SearchResult['category']) => {
-    switch (c) {
-      case 'pokemon':
-        return <Sparkles className="w-4 h-4 text-[var(--accent)]" />;
-      case 'bosses':
-        return <Swords className="w-4 h-4 text-amber-500" />;
-      case 'locations':
-        return <MapPin className="w-4 h-4 text-emerald-500" />;
-      case 'moves':
-        return <Zap className="w-4 h-4 text-sky-500" />;
-      case 'abilities':
-        return <Compass className="w-4 h-4 text-teal-500" />;
-      case 'items':
-        return <BookOpen className="w-4 h-4 text-orange-500" />;
-      case 'codes':
-        return <KeyRound className="w-4 h-4 text-rose-500" />;
-      default:
-        return <Egg className="w-4 h-4" />;
+  const iconFor = (r: SearchResult) => {
+    if (r.badge === 'Spoiler') return <EyeOff className="w-4 h-4 text-amber-500" />;
+    switch (r.category) {
+      case 'pokemon': return <Sparkles className="w-4 h-4 text-[var(--accent)]" />;
+      case 'bosses': return <Swords className="w-4 h-4 text-amber-500" />;
+      case 'locations': return <MapPin className="w-4 h-4 text-emerald-500" />;
+      case 'moves': return <Zap className="w-4 h-4 text-sky-500" />;
+      case 'abilities': return <Compass className="w-4 h-4 text-teal-500" />;
+      case 'items': return <BookOpen className="w-4 h-4 text-orange-500" />;
+      case 'codes': return <KeyRound className="w-4 h-4 text-rose-500" />;
+      default: return <Egg className="w-4 h-4" />;
     }
   };
 
@@ -270,6 +361,9 @@ export const CommandPalette: React.FC = () => {
     <div
       className="fixed inset-0 z-50 flex items-start justify-center bg-black/60 backdrop-blur-sm pt-16 sm:pt-24 px-4"
       onClick={() => setSearchOpen(false)}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Global Atlas search"
     >
       <div
         className="w-full max-w-2xl rounded-2xl surface overflow-hidden shadow-2xl border border-[var(--border-strong)]"
@@ -284,7 +378,7 @@ export const CommandPalette: React.FC = () => {
             onKeyDown={(e) => {
               if (e.key === 'ArrowDown') {
                 e.preventDefault();
-                setActiveIdx((i) => Math.min(results.length - 1, i + 1));
+                setActiveIdx((i) => Math.min(Math.max(0, results.length - 1), i + 1));
               } else if (e.key === 'ArrowUp') {
                 e.preventDefault();
                 setActiveIdx((i) => Math.max(0, i - 1));
@@ -294,7 +388,8 @@ export const CommandPalette: React.FC = () => {
                 setSearchOpen(false);
               }
             }}
-            placeholder="Search Pokémon, bosses, routes, moves, abilities, TMs, items, secret codes..."
+            placeholder="Search Pokémon (#006), bosses, routes, moves, abilities, TMs, items, codes..."
+            aria-label="Search Radical Red Atlas"
             className="flex-1 bg-transparent outline-none text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
           />
           <button
@@ -325,7 +420,7 @@ export const CommandPalette: React.FC = () => {
           ))}
         </div>
 
-        <div className="max-h-[58vh] overflow-y-auto p-2">
+        <div ref={listRef} role="listbox" className="max-h-[58vh] overflow-y-auto p-2">
           {results.length === 0 ? (
             <div className="py-12 text-center text-sm text-[var(--text-muted)]">
               No matches for &ldquo;{query}&rdquo;.
@@ -334,6 +429,9 @@ export const CommandPalette: React.FC = () => {
             results.map((r, i) => (
               <button
                 key={r.id}
+                data-idx={i}
+                role="option"
+                aria-selected={i === activeIdx}
                 type="button"
                 onClick={() => go(r)}
                 onMouseEnter={() => setActiveIdx(i)}
@@ -346,7 +444,7 @@ export const CommandPalette: React.FC = () => {
                   <PokemonSprite spriteId={r.spriteId} alt={r.title} size={36} />
                 ) : (
                   <div className="w-9 h-9 rounded-lg flex items-center justify-center bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] shrink-0">
-                    {iconFor(r.category)}
+                    {iconFor(r)}
                   </div>
                 )}
                 <div className="min-w-0 flex-1">

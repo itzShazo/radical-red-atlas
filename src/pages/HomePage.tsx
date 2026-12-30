@@ -27,7 +27,8 @@ export const HomePage: React.FC = () => {
   if (!data || !refs) return null;
 
   const nextCap = data.guides.levelCaps.find((c) => !tracker.capsCleared.includes(c.id)) ?? data.guides.levelCaps[data.guides.levelCaps.length - 1];
-  const currentCapNum = getLevelCapForMode(nextCap, mode);
+  const allCapsCleared = tracker.capsCleared.length >= data.guides.levelCaps.length;
+  const currentCapNum = nextCap ? getLevelCapForMode(nextCap, mode) : 100;
   const nesCodes = data.guides.secretCodes.filter((c) => c.place.startsWith('NES'));
 
   const featuredIds = [
@@ -149,13 +150,13 @@ export const HomePage: React.FC = () => {
             <div className="surface-2 rounded-xl p-4 space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                  Next Level Cap ({getModeLabel(mode)})
+                  {allCapsCleared ? 'All Caps Cleared' : `Next Level Cap (${getModeLabel(mode)})`}
                 </span>
                 <span className="font-mono-num text-xl font-extrabold text-[var(--accent)]">
                   Lv. {currentCapNum}
                 </span>
               </div>
-              <div className="text-xs font-medium text-[var(--text-primary)]">{nextCap.milestone}</div>
+              <div className="text-xs font-medium text-[var(--text-primary)]">{nextCap?.milestone}</div>
               <div className="flex items-center justify-between pt-1">
                 <span className="text-[11px] text-[var(--text-muted)]">
                   {tracker.capsCleared.length} / {data.guides.levelCaps.length} cleared
@@ -188,8 +189,14 @@ export const HomePage: React.FC = () => {
 
       {/* Mode Callout for Restricted / Hardcore */}
       {(mode === 'hardcore' || mode === 'restricted') && (
-        <div className="rounded-xl p-4 bg-red-500/10 border border-red-500/30 flex items-start gap-3">
-          <ShieldAlert className="w-5 h-5 text-red-500 shrink-0 mt-0.5" />
+        <div
+          className={`rounded-xl p-4 flex items-start gap-3 border ${
+            mode === 'hardcore'
+              ? 'bg-red-500/10 border-red-500/30'
+              : 'bg-amber-500/10 border-amber-500/35'
+          }`}
+        >
+          <ShieldAlert className={`w-5 h-5 shrink-0 mt-0.5 ${mode === 'hardcore' ? 'text-red-500' : 'text-amber-600 dark:text-amber-400'}`} />
           <div className="text-xs sm:text-sm text-[var(--text-secondary)]">
             <strong className="text-[var(--text-primary)] capitalize">{mode} Mode Active:</strong>{' '}
             {mode === 'hardcore'

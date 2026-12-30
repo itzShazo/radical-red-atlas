@@ -1,4 +1,4 @@
-import type { BossBattle, GameMode, LevelCap, PokemonType, SpeciesEntry } from '../types';
+import type { AtlasDataset, BossBattle, GameMode, LevelCap, PokemonType, SpeciesEntry } from '../types';
 
 const BASE = import.meta.env.BASE_URL;
 
@@ -12,16 +12,31 @@ export function getPokemonSpriteById(spriteId?: number | null): string | null {
   return `${BASE}sprites/${spriteId}.png`;
 }
 
+const ITEM_SLUG_MAP: Record<string, string> = {
+  'ability-pill': 'ability-capsule',
+  'leek-stick': 'leek',
+  'heavy-duty-boots': 'heavy-duty-boots',
+  'heavyd-boots': 'heavy-duty-boots',
+  'weakness-pol': 'weakness-policy',
+  'terrain-exten': 'terrain-extender',
+  'terrain-extend': 'terrain-extender',
+};
+
 export function getItemSpriteUrl(itemName: string): string | null {
   if (!itemName) return null;
-  const cleaned = itemName
+  let cleaned = itemName
     .toLowerCase()
     .replace(/\[.*?\]/g, '')
+    .replace(/\(.*?\)/g, '')
     .trim()
-    .replace(/[’']/g, '')
+    .replace(/[’'.]/g, '')
     .replace(/\s+/g, '-')
     .replace(/[^a-z0-9-]/g, '');
   if (!cleaned || cleaned === 'no-item' || cleaned === 'none') return null;
+  if (ITEM_SLUG_MAP[cleaned]) cleaned = ITEM_SLUG_MAP[cleaned];
+  if (cleaned.endsWith('ium') && !cleaned.endsWith('ium-z')) {
+    cleaned = `${cleaned}-z`;
+  }
   return `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/${cleaned}.png`;
 }
 
@@ -62,11 +77,23 @@ export function getSplitLabel(split: number): 'Physical' | 'Special' | 'Status' 
   return 'Status';
 }
 
-/**
- * Computes defensive type multipliers for a defender with the given type IDs
- * using the Radical Red matchup matrix from data.js:
- * In data.js matchup[defId]: 0 = 1x, 1 = 0x (immune), 5 = 0.5x, 20 = 2x
- */
+export function formatMovePower(power: number): string {
+  if (power <= 0) return '—';
+  if (power === 1) return 'Var';
+  return String(power);
+}
+
+export function formatPriority(priority: number): string {
+  if (priority > 0) return `+${priority}`;
+  return String(priority);
+}
+
+export function formatBossLevel(level: string): string {
+  const low = level.toLowerCase();
+  if (low.includes('lv') || low.includes('level') || low.includes('high')) return level;
+  return `Lv. ${level}`;
+}
+
 export function computeTypeDefenses(
   defenderTypeIds: number[],
   types: PokemonType[],
@@ -83,19 +110,46 @@ export function computeTypeDefenses(
   });
 }
 
-export function bossToShowdownPaste(boss: BossBattle): string {
+const EV_LABEL_MAP: Record<string, string> = {
+  hp: 'HP',
+  atk: 'Atk',
+  def: 'Def',
+  spa: 'SpA',
+  spd: 'SpD',
+  spe: 'Spe',
+};
+
+const SHOWDOWN_MOVE_NAMES: Record<string, string> = {
+  'Drain Kiss': 'Draining Kiss',
+  'Disarm Cry': 'Disarming Voice',
+  'Soupercell Slam': 'Supercell Slam',
+};
+
+export function bossToShowdownPaste(boss: BossBattle, data?: AtlasDataset | null): string {
   return boss.team
     .map((mon) => {
-      const head = mon.item ? `${mon.speciesName} @ ${mon.item}` : mon.speciesName;
+      const spName = (data && mon.speciesId != null ? data.speciesById[mon.speciesId]?.key : undefined) || mon.speciesName;
+      const head = mon.item ? `${spName} @ ${mon.item}` : spName;
       const lines = [head];
-      if (mon.ability) lines.push(`Ability: ${mon.ability.split('/')[0].trim()}`);
-      if (mon.level) lines.push(`Level: ${mon.level}`);
+      const abName =
+        (data && mon.abilityId != null ? data.abilitiesById[mon.abilityId]?.name : undefined) ||
+        mon.ability.split('/')[0].replace(/\s*\([^)]*\)\s*/g, '').trim();
+      if (abName) lines.push(`Ability: ${abName}`);
+      if (/^\d+$/.test(mon.level.trim())) {
+        lines.push(`Level: ${mon.level.trim()}`);
+      } else if (boss.levelCap) {
+        lines.push(`Level: ${boss.levelCap}`);
+      }
       const evParts = Object.entries(mon.evs)
         .filter(([, v]) => v > 0)
-        .map(([k, v]) => `${v} ${k.toUpperCase()}`);
+        .map(([k, v]) => `${v} ${EV_LABEL_MAP[k.toLowerCase()] || k.toUpperCase()}`);
       if (evParts.length) lines.push(`EVs: ${evParts.join(' / ')}`);
       if (mon.nature) lines.push(`${mon.nature} Nature`);
-      for (const mv of mon.moves) lines.push(`- ${mv}`);
+      mon.moves.forEach((rawMv, idx) => {
+        const mid = mon.moveIds[idx];
+        const canonical = mid != null && data?.movesById[mid] ? data.movesById[mid].name : rawMv;
+        lines.push(`- ${SHOWDOWN_MOVE_NAMES[canonical] || canonical}`);
+      });
       return lines.join('\n');
     })
     .join('\n\n');
@@ -122,10 +176,35 @@ export function normalizeText(s: string): string {
     .toLowerCase()
     .replace(/[’']/g, '')
     .replace(/é/g, 'e')
+    .replace(/[-_]+/g, ' ')
+    .replace(/\s+/g, ' ')
     .trim();
+}
+
+export function matchesDexQuery(dexId: number, query: string): boolean {
+  const cleaned = query.trim().replace(/^#/, '').replace(/^0+/, '');
+  return Boolean(cleaned) && /^\d+$/.test(cleaned) && String(dexId) === cleaned;
 }
 
 export function matchesLocation(text: string, locationName: string): boolean {
   const escaped = locationName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return new RegExp(`(^|[^a-zA-Z0-9])${escaped}([^a-zA-Z0-9]|$)`, 'i').test(text);
+  if (new RegExp(`(^|[^a-zA-Z0-9])${escaped}([^a-zA-Z0-9]|$)`, 'i').test(text)) {
+    return true;
+  }
+  if (locationName.includes(' — ')) {
+    const parent = locationName.split(' — ')[0].trim();
+    if (parent.length >= 4) {
+      const pe = parent.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      return new RegExp(`(^|[^a-zA-Z0-9])${pe}([^a-zA-Z0-9]|$)`, 'i').test(text);
+    }
+  }
+  return false;
+}
+
+export function detectItemTab(itemName: string): 'tms' | 'mega' | 'z' | 'overworld' {
+  const low = itemName.toLowerCase();
+  if (/^(tm|hm)\s*\d+/i.test(low)) return 'tms';
+  if (/(ite(\s+[xy])?|blue orb|red orb)$/i.test(low) && !low.includes('white') && !low.includes('eviolite')) return 'mega';
+  if (/ium(\s*z)?$/i.test(low)) return 'z';
+  return 'overworld';
 }

@@ -1,9 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, Check, CheckCircle2, Copy, ShieldAlert, Sparkles } from 'lucide-react';
 import { useAtlas } from '../context/AtlasContext';
 import type { BossBattle } from '../types';
-import { bossToShowdownPaste, cn, getLevelCapForMode, normalizeText } from '../lib/utils';
+import { bossToShowdownPaste, cn, detectItemTab, formatBossLevel, getLevelCapForMode, normalizeText } from '../lib/utils';
 import { ItemSprite, PokemonSprite, SpoilerGate, SplitBadge, TypeBadge } from '../components/ui';
 
 const CATEGORIES = [
@@ -20,8 +20,15 @@ const CATEGORIES = [
 ];
 
 const BossTeamCard: React.FC<{ boss: BossBattle; expanded?: boolean }> = ({ boss, expanded = false }) => {
-  const { data, mode, hideSpoilers, revealedSpoilers, revealSpoiler, tracker, toggleBossBeaten } = useAtlas();
-  const [copied, setCopied] = useState(false);
+  const { data, hideSpoilers, revealedSpoilers, revealSpoiler, tracker, toggleBossBeaten } = useAtlas();
+  const [copyState, setCopyState] = useState<'idle' | 'ok' | 'err'>('idle');
+  const timerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) window.clearTimeout(timerRef.current);
+    };
+  }, []);
 
   if (!data) return null;
 
@@ -29,9 +36,14 @@ const BossTeamCard: React.FC<{ boss: BossBattle; expanded?: boolean }> = ({ boss
   const isHidden = hideSpoilers && boss.spoiler && !revealedSpoilers.has(boss.id);
 
   const handleCopy = () => {
-    navigator.clipboard.writeText(bossToShowdownPaste(boss)).catch(() => {});
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1600);
+    if (timerRef.current) window.clearTimeout(timerRef.current);
+    navigator.clipboard
+      .writeText(bossToShowdownPaste(boss, data))
+      .then(() => setCopyState('ok'))
+      .catch(() => setCopyState('err'))
+      .finally(() => {
+        timerRef.current = window.setTimeout(() => setCopyState('idle'), 1700);
+      });
   };
 
   return (
@@ -58,7 +70,7 @@ const BossTeamCard: React.FC<{ boss: BossBattle; expanded?: boolean }> = ({ boss
               {boss.mode}
             </span>
             {boss.spoiler && (
-              <span className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">
+              <span className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30">
                 Spoiler
               </span>
             )}
@@ -91,8 +103,8 @@ const BossTeamCard: React.FC<{ boss: BossBattle; expanded?: boolean }> = ({ boss
             className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-[var(--bg-surface-2)] hover:bg-[var(--bg-surface-hover)] border border-[var(--border-subtle)] text-[var(--text-secondary)] transition cursor-pointer"
             title="Copy team in Showdown format"
           >
-            {copied ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
-            {copied ? 'Copied' : 'Showdown'}
+            {copyState === 'ok' ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+            {copyState === 'ok' ? 'Copied' : copyState === 'err' ? 'Copy failed' : 'Showdown'}
           </button>
           <button
             type="button"
@@ -120,28 +132,39 @@ const BossTeamCard: React.FC<{ boss: BossBattle; expanded?: boolean }> = ({ boss
           {boss.team.map((mon, idx) => {
             const sp = mon.speciesId != null ? data.speciesById[mon.speciesId] : undefined;
             const evEntries = Object.entries(mon.evs).filter(([, v]) => v > 0);
+            const itemTab = mon.item ? detectItemTab(mon.item) : 'overworld';
             return (
               <div
                 key={`${mon.speciesName}-${idx}`}
                 className="surface-2 rounded-xl p-3.5 space-y-2.5 flex flex-col"
               >
                 <div className="flex items-start gap-3">
-                  <Link
-                    to={sp ? `/pokedex/${sp.id}` : '#'}
-                    className="p-1 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] shrink-0 hover:border-[var(--accent)] transition"
-                  >
-                    <PokemonSprite species={sp} alt={mon.speciesName} size={52} />
-                  </Link>
+                  {sp ? (
+                    <Link
+                      to={`/pokedex/${sp.id}`}
+                      className="p-1 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] shrink-0 hover:border-[var(--accent)] transition"
+                    >
+                      <PokemonSprite species={sp} alt={mon.speciesName} size={52} />
+                    </Link>
+                  ) : (
+                    <div className="p-1 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] shrink-0">
+                      <PokemonSprite alt={mon.speciesName} size={52} />
+                    </div>
+                  )}
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex items-center justify-between gap-2">
-                      <Link
-                        to={sp ? `/pokedex/${sp.id}` : '#'}
-                        className="font-bold text-sm text-[var(--text-primary)] hover:text-[var(--accent)] truncate transition"
-                      >
-                        {mon.speciesName}
-                      </Link>
+                      {sp ? (
+                        <Link
+                          to={`/pokedex/${sp.id}`}
+                          className="font-bold text-sm text-[var(--text-primary)] hover:text-[var(--accent)] truncate transition"
+                        >
+                          {mon.speciesName}
+                        </Link>
+                      ) : (
+                        <span className="font-bold text-sm text-[var(--text-primary)] truncate">{mon.speciesName}</span>
+                      )}
                       <span className="font-mono-num text-xs font-bold text-[var(--accent)] shrink-0">
-                        {mon.level.toLowerCase().includes('lv') || mon.level.toLowerCase().includes('high') ? mon.level : `Lv. ${mon.level}`}
+                        {formatBossLevel(mon.level)}
                       </span>
                     </div>
                     {sp && (
@@ -169,7 +192,7 @@ const BossTeamCard: React.FC<{ boss: BossBattle; expanded?: boolean }> = ({ boss
                   <div className="flex items-center gap-1.5 text-xs px-2 py-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)]">
                     <ItemSprite name={mon.item} size={16} />
                     <Link
-                      to={`/items?q=${encodeURIComponent(mon.item)}`}
+                      to={`/items?tab=${itemTab}&q=${encodeURIComponent(mon.item)}`}
                       className="font-medium text-[var(--text-primary)] hover:text-[var(--accent)] truncate"
                     >
                       @ {mon.item}
@@ -181,18 +204,28 @@ const BossTeamCard: React.FC<{ boss: BossBattle; expanded?: boolean }> = ({ boss
                   {mon.moves.map((mvName, mi) => {
                     const mid = mon.moveIds[mi];
                     const mv = mid != null ? data.movesById[mid] : undefined;
+                    if (mv) {
+                      return (
+                        <Link
+                          key={`${mvName}-${mi}`}
+                          to={`/moves/${mv.id}`}
+                          className="flex items-center justify-between gap-2 px-2 py-1 rounded-md bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-hover)] border border-[var(--border-subtle)] text-xs transition"
+                        >
+                          <span className="font-medium truncate">{mvName}</span>
+                          <span className="flex items-center gap-1 shrink-0">
+                            <TypeBadge type={data.typesById[mv.type]} size="xs" />
+                            <SplitBadge split={mv.split} />
+                          </span>
+                        </Link>
+                      );
+                    }
                     return (
-                      <Link
+                      <div
                         key={`${mvName}-${mi}`}
-                        to={mv ? `/moves/${mv.id}` : '#'}
-                        className="flex items-center justify-between gap-2 px-2 py-1 rounded-md bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-hover)] border border-[var(--border-subtle)] text-xs transition"
+                        className="flex items-center justify-between gap-2 px-2 py-1 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs"
                       >
                         <span className="font-medium truncate">{mvName}</span>
-                        <span className="flex items-center gap-1 shrink-0">
-                          {mv && <TypeBadge type={data.typesById[mv.type]} size="xs" />}
-                          {mv && <SplitBadge split={mv.split} />}
-                        </span>
-                      </Link>
+                      </div>
                     );
                   })}
                 </div>
@@ -201,7 +234,7 @@ const BossTeamCard: React.FC<{ boss: BossBattle; expanded?: boolean }> = ({ boss
                   <span>
                     {evEntries.length
                       ? `EVs: ${evEntries.map(([k, v]) => `${v} ${k.toUpperCase()}`).join(' / ')}`
-                      : mode === 'hardcore'
+                      : boss.mode === 'hardcore'
                         ? 'Min Grinding (0 EVs)'
                         : 'No EVs listed'}
                   </span>
@@ -231,6 +264,8 @@ export const BossesPage: React.FC = () => {
 
   const activeBossMode: 'default' | 'hardcore' =
     modeOverride === 'auto' ? (mode === 'hardcore' ? 'hardcore' : 'default') : modeOverride;
+
+  const capMode = modeOverride === 'auto' ? mode : modeOverride;
 
   const filtered = useMemo(() => {
     if (!data) return [];
@@ -264,25 +299,41 @@ export const BossesPage: React.FC = () => {
         </div>
       );
     }
-    const alt = data.bosses.find(
-      (b) => b.mode !== boss.mode && b.category === boss.category && b.displayName === boss.displayName && (b.subtitle || '') === (boss.subtitle || ''),
+    const alts = data.bosses.filter(
+      (b) =>
+        b.mode !== boss.mode &&
+        b.category === boss.category &&
+        normalizeText(b.displayName) === normalizeText(boss.displayName),
     );
+    const exactAlt = alts.find((b) => (b.subtitle || '') === (boss.subtitle || '')) ?? alts[0];
+    const modeMismatch = boss.mode !== (mode === 'hardcore' ? 'hardcore' : 'default');
+
     return (
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Link to="/bosses" className="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--text-muted)] hover:text-[var(--accent)] transition">
             <ArrowLeft className="w-4 h-4" /> Back to Bosses
           </Link>
-          {alt && (
+          {exactAlt && (
             <Link
-              to={`/bosses/${alt.id}`}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold surface hover:border-[var(--border-strong)]"
+              to={`/bosses/${exactAlt.id}`}
+              className={cn(
+                'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition',
+                modeMismatch
+                  ? 'bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)]'
+                  : 'surface hover:border-[var(--border-strong)]',
+              )}
             >
-              <Sparkles className="w-3.5 h-3.5 text-[var(--accent)]" />
-              Switch to {alt.mode === 'hardcore' ? 'Hardcore' : 'Default'} Version
+              <Sparkles className="w-3.5 h-3.5" />
+              Switch to {exactAlt.mode === 'hardcore' ? 'Hardcore' : 'Default'} Version
             </Link>
           )}
         </div>
+        {modeMismatch && (
+          <div className="px-4 py-2 rounded-xl bg-amber-500/10 border border-amber-500/35 text-xs text-amber-800 dark:text-amber-300 font-medium">
+            Viewing the <strong className="capitalize">{boss.mode}</strong> roster while global mode is set to <strong className="capitalize">{mode}</strong>.
+          </div>
+        )}
         <BossTeamCard boss={boss} expanded />
       </div>
     );
@@ -297,7 +348,7 @@ export const BossesPage: React.FC = () => {
           <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">Boss Guide</h1>
           <p className="text-sm text-[var(--text-secondary)]">
             Showing {filtered.length} {activeBossMode === 'hardcore' ? 'Hardcore' : 'Default'} Mode boss battles.
-            First Gym Cap: <strong className="font-mono-num">Lv. {getLevelCapForMode(data.guides.levelCaps[0], mode)}</strong>.
+            First Gym Cap: <strong className="font-mono-num">Lv. {getLevelCapForMode(data.guides.levelCaps[0], capMode)}</strong>.
           </p>
         </div>
 
@@ -326,6 +377,7 @@ export const BossesPage: React.FC = () => {
             setLimit(24);
           }}
           placeholder="Search boss name, city, or Pokémon on their team..."
+          aria-label="Search bosses"
           className="w-full px-3.5 py-2 rounded-lg bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] text-sm outline-none focus:border-[var(--accent)]"
         />
         <div className="flex flex-wrap gap-1.5">
