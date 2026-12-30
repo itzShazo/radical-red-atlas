@@ -59,6 +59,60 @@ export const PokemonDetailPage: React.FC = () => {
   const otherModeBossCount = (refs.bossesBySpecies.get(sp.id) ?? []).length - bossApps.length;
 
   const preEvo = sp.preEvoId ? data.speciesById[sp.preEvoId] : undefined;
+
+  // Match Mega Stone location for Mega/Primal forms
+  const megaStoneInfo = !sp.isMega
+    ? null
+    : (() => {
+        const baseLow = sp.name.toLowerCase().replace(/[^a-z0-9]/g, '');
+        const keyLow = sp.key.toLowerCase();
+        const wantX = keyLow.includes('mega-x');
+        const wantY = keyLow.includes('mega-y');
+        const isPrimal = keyLow.includes('primal');
+        return (
+          data.itemsGuide.megaStones.find((ms) => {
+            const ml = ms.item.toLowerCase();
+            if (isPrimal) {
+              if (baseLow.includes('kyogre')) return ml.includes('blue orb');
+              if (baseLow.includes('groudon')) return ml.includes('red orb');
+            }
+            const mclean = ml.replace(/[^a-z0-9]/g, '');
+            if (!mclean.startsWith(baseLow.slice(0, Math.min(5, baseLow.length)))) return false;
+            if (wantX) return ml.endsWith('x');
+            if (wantY) return ml.endsWith('y');
+            return true;
+          }) ?? null
+        );
+      })();
+
+  // Roll up "Where to catch this line" from base form & pre-evolutions
+  const lineSources: { species: typeof sp; encounters: typeof encounters; eggs: string[] }[] = (() => {
+    if (encounters.length > 0 && eggPools.length > 0) return [];
+    const checked = new Set<number>([sp.id]);
+    const queue: number[] = [];
+    if (sp.isMega || sp.form) {
+      const base = data.species.find((x) => x.dexId === sp.dexId && !x.isMega && !x.form);
+      if (base && !checked.has(base.id)) queue.push(base.id);
+    }
+    if (sp.preEvoId && !checked.has(sp.preEvoId)) queue.push(sp.preEvoId);
+    if (sp.ancestorId && !checked.has(sp.ancestorId)) queue.push(sp.ancestorId);
+    const out: { species: typeof sp; encounters: typeof encounters; eggs: string[] }[] = [];
+    while (queue.length > 0) {
+      const nextId = queue.shift()!;
+      if (checked.has(nextId)) continue;
+      checked.add(nextId);
+      const cand = data.speciesById[nextId];
+      if (!cand) continue;
+      const cEnc = refs.encountersBySpecies.get(cand.id) ?? [];
+      const cEgg = refs.eggsBySpecies.get(cand.id) ?? [];
+      if (cEnc.length > 0 || cEgg.length > 0) {
+        out.push({ species: cand, encounters: cEnc, eggs: cEgg });
+      }
+      if (cand.preEvoId && !checked.has(cand.preEvoId)) queue.push(cand.preEvoId);
+    }
+    return out;
+  })();
+
   const hcPokeOverrides = (data.restrictions.pokemonAbilityChanges ?? []).filter((o) =>
     normalizeText(o.target).includes(normalizeText(sp.displayName)) ||
     normalizeText(o.target).includes(normalizeText(sp.name)),
@@ -338,12 +392,73 @@ export const PokemonDetailPage: React.FC = () => {
           </div>
         )}
 
+        {megaStoneInfo && (
+          <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/35 flex items-start gap-3 text-xs">
+            <ItemSprite name={megaStoneInfo.item} size={24} />
+            <div className="space-y-0.5">
+              <div className="font-bold text-[var(--text-primary)]">
+                Mega Stone: <Link to={`/items?tab=mega&q=${encodeURIComponent(megaStoneInfo.item)}`} className="text-[var(--accent)] hover:underline">{megaStoneInfo.item}</Link>
+              </div>
+              <p className="text-[var(--text-secondary)] whitespace-pre-line">{megaStoneInfo.location}</p>
+              {megaStoneInfo.note && (
+                <p className="font-semibold text-amber-700 dark:text-amber-300">{megaStoneInfo.note}</p>
+              )}
+            </div>
+          </div>
+        )}
+
         {encounters.length === 0 ? (
-          <p className="text-xs text-[var(--text-muted)]">
-            {eggPools.length
-              ? 'Available via the Wonder Egg pool(s) above (or by evolving a pre-evolution).'
-              : 'No direct wild encounter listed. Try checking a pre-evolution, evolution, or Mega Stone.'}
-          </p>
+          <div className="space-y-3">
+            {eggPools.length > 0 && (
+              <p className="text-xs text-[var(--text-muted)]">Available via the Wonder Egg pool(s) above.</p>
+            )}
+            {lineSources.length > 0 ? (
+              <div className="space-y-2.5">
+                <p className="text-xs font-semibold text-[var(--text-secondary)]">
+                  Catch / obtain via evolution line:
+                </p>
+                {lineSources.map(({ species: srcSp, encounters: srcEnc, eggs: srcEgg }) => (
+                  <div key={srcSp.id} className="surface-2 rounded-xl p-3 space-y-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Link to={`/pokedex/${srcSp.id}`} className="inline-flex items-center gap-2 font-bold text-xs hover:text-[var(--accent)]">
+                        <PokemonSprite species={srcSp} alt={srcSp.displayName} size={32} />
+                        {srcSp.displayName}
+                      </Link>
+                      {srcEgg.map((pool) => (
+                        <Link
+                          key={pool}
+                          to={`/eggs?pool=${encodeURIComponent(pool)}`}
+                          className="px-2 py-0.5 rounded bg-pink-500/10 text-pink-600 dark:text-pink-300 border border-pink-500/30 text-[10px] font-semibold"
+                        >
+                          {pool} Egg
+                        </Link>
+                      ))}
+                    </div>
+                    {srcEnc.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 text-[11px]">
+                        {srcEnc.slice(0, 8).map((enc, idx) => (
+                          <Link
+                            key={idx}
+                            to={`/locations/${slugRoute(enc.location)}`}
+                            className="px-2 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--accent)]"
+                          >
+                            {enc.location} <span className="text-[var(--text-muted)]">({enc.method}{enc.rarity ? ` · ${enc.rarity}` : ''})</span>
+                          </Link>
+                        ))}
+                        {srcEnc.length > 8 && (
+                          <span className="text-[var(--text-muted)] self-center">+{srcEnc.length - 8} more</span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            ) : !eggPools.length ? (
+              <p className="text-xs text-[var(--text-muted)]">
+                No direct wild encounter listed for this species or its pre-evolutions.
+              </p>
+            ) : null}
+          </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">

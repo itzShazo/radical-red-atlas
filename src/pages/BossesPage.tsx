@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, Check, CheckCircle2, Copy, ShieldAlert, Sparkles } from 'lucide-react';
+import { ArrowDown, ArrowLeft, Check, CheckCircle2, Copy, ListOrdered, ShieldAlert, Sparkles, LayoutGrid } from 'lucide-react';
 import { useAtlas } from '../context/AtlasContext';
 import type { BossBattle } from '../types';
 import { bossToShowdownPaste, cn, detectItemTab, formatBossLevel, getLevelCapForMode, normalizeText } from '../lib/utils';
@@ -18,6 +18,22 @@ const CATEGORIES = [
   'Indigo League',
   'Postgame',
 ];
+
+function matchBossForOrder(
+  entry: { name: string; location: string; mode: 'default' | 'hardcore' },
+  bosses: BossBattle[],
+): BossBattle | undefined {
+  const modeBosses = bosses.filter((b) => b.mode === entry.mode);
+  const nn = normalizeText(entry.name);
+  const nl = normalizeText(entry.location);
+  return (
+    modeBosses.find(
+      (b) => normalizeText(b.displayName).includes(nn) && nl && normalizeText(b.displayName).includes(nl),
+    ) ||
+    modeBosses.find((b) => normalizeText(b.name) === nn) ||
+    modeBosses.find((b) => normalizeText(b.displayName).includes(nn))
+  );
+}
 
 const BossTeamCard: React.FC<{ boss: BossBattle; expanded?: boolean }> = ({ boss, expanded = false }) => {
   const { data, hideSpoilers, revealedSpoilers, revealSpoiler, tracker, toggleBossBeaten } = useAtlas();
@@ -256,10 +272,12 @@ const BossTeamCard: React.FC<{ boss: BossBattle; expanded?: boolean }> = ({ boss
 
 export const BossesPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
-  const { data, mode } = useAtlas();
+  const { data, mode, tracker, toggleBossBeaten } = useAtlas();
+  const [view, setView] = useState<'cards' | 'timeline'>('cards');
   const [category, setCategory] = useState('All');
   const [query, setQuery] = useState('');
   const [modeOverride, setModeOverride] = useState<'auto' | 'default' | 'hardcore'>('auto');
+  const [showOptional, setShowOptional] = useState(true);
   const [limit, setLimit] = useState(24);
 
   const activeBossMode: 'default' | 'hardcore' =
@@ -284,6 +302,42 @@ export const BossesPage: React.FC = () => {
       return true;
     });
   }, [data, activeBossMode, category, query]);
+
+  const timelineGroups = useMemo(() => {
+    if (!data) return [];
+    const q = normalizeText(query);
+    const items = data.trainerOrder
+      .filter((t) => t.mode === activeBossMode)
+      .filter((t) => showOptional || !t.optional)
+      .filter((t) => !q || normalizeText(t.name).includes(q) || normalizeText(t.location).includes(q))
+      .map((t, i) => ({
+        ...t,
+        idx: i,
+        matchedBoss: matchBossForOrder(t, data.bosses),
+      }));
+
+    const groups: { capLabel: string; capNum: number | null; items: typeof items }[] = [];
+    for (const item of items) {
+      const capNum = item.levelCap ?? null;
+      const adjusted = capNum != null && capMode === 'easy' ? capNum + 3 : capNum;
+      const label = adjusted != null ? `Level Cap ${adjusted}` : 'Progression Battles';
+      const last = groups[groups.length - 1];
+      if (last && last.capLabel === label) last.items.push(item);
+      else groups.push({ capLabel: label, capNum: adjusted, items: [item] });
+    }
+    return groups;
+  }, [data, activeBossMode, showOptional, query, capMode]);
+
+  const nextUnbeatenIdx = useMemo(() => {
+    for (const g of timelineGroups) {
+      for (const it of g.items) {
+        if (it.matchedBoss && !tracker.bossesBeaten.includes(it.matchedBoss.id)) {
+          return it.idx;
+        }
+      }
+    }
+    return null;
+  }, [timelineGroups, tracker.bossesBeaten]);
 
   if (!data) return null;
 
@@ -347,82 +401,214 @@ export const BossesPage: React.FC = () => {
         <div>
           <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">Boss Guide</h1>
           <p className="text-sm text-[var(--text-secondary)]">
-            Showing {filtered.length} {activeBossMode === 'hardcore' ? 'Hardcore' : 'Default'} Mode boss battles.
+            Showing {activeBossMode === 'hardcore' ? 'Hardcore' : 'Default'} Mode battles.
             First Gym Cap: <strong className="font-mono-num">Lv. {getLevelCapForMode(data.guides.levelCaps[0], capMode)}</strong>.
           </p>
         </div>
 
-        <div className="flex items-center gap-1 p-1 rounded-xl surface-2">
-          {(['auto', 'default', 'hardcore'] as const).map((m) => (
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1 p-1 rounded-xl surface-2">
             <button
-              key={m}
               type="button"
-              onClick={() => setModeOverride(m)}
+              onClick={() => setView('cards')}
               className={cn(
-                'px-3 py-1.5 rounded-lg text-xs font-semibold capitalize transition cursor-pointer',
-                modeOverride === m ? 'bg-[var(--accent)] text-white' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)]',
+                'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer',
+                view === 'cards' ? 'bg-[var(--accent)] text-white' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)]',
               )}
             >
-              {m === 'auto' ? `Follow Mode (${activeBossMode})` : m}
+              <LayoutGrid className="w-3.5 h-3.5" /> Cards
             </button>
-          ))}
+            <button
+              type="button"
+              onClick={() => setView('timeline')}
+              className={cn(
+                'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer',
+                view === 'timeline' ? 'bg-[var(--accent)] text-white' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)]',
+              )}
+            >
+              <ListOrdered className="w-3.5 h-3.5" /> Trainer Order
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1 p-1 rounded-xl surface-2">
+            {(['auto', 'default', 'hardcore'] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => setModeOverride(m)}
+                className={cn(
+                  'px-2.5 py-1.5 rounded-lg text-xs font-semibold capitalize transition cursor-pointer',
+                  modeOverride === m ? 'bg-[var(--accent)] text-white' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)]',
+                )}
+              >
+                {m === 'auto' ? `Auto (${activeBossMode})` : m}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
       <div className="surface rounded-xl p-4 space-y-3">
-        <input
-          value={query}
-          onChange={(e) => {
-            setQuery(e.target.value);
-            setLimit(24);
-          }}
-          placeholder="Search boss name, city, or Pokémon on their team..."
-          aria-label="Search bosses"
-          className="w-full px-3.5 py-2 rounded-lg bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] text-sm outline-none focus:border-[var(--accent)]"
-        />
-        <div className="flex flex-wrap gap-1.5">
-          {CATEGORIES.map((c) => (
-            <button
-              key={c}
-              type="button"
-              onClick={() => {
-                setCategory(c);
-                setLimit(24);
-              }}
-              className={cn(
-                'px-3 py-1 rounded-lg text-xs font-semibold border transition cursor-pointer',
-                category === c
-                  ? 'bg-[var(--accent)] text-white border-[var(--accent)]'
-                  : 'bg-[var(--bg-surface-2)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:bg-[var(--bg-surface-hover)]',
+        <div className="flex flex-wrap gap-2 items-center">
+          <input
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setLimit(24);
+            }}
+            placeholder={view === 'timeline' ? 'Search trainer name or location...' : 'Search boss name, city, or Pokémon on their team...'}
+            aria-label="Search bosses"
+            className="flex-1 min-w-[200px] px-3.5 py-2 rounded-lg bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] text-sm outline-none focus:border-[var(--accent)]"
+          />
+          {view === 'timeline' && (
+            <>
+              <label className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)] cursor-pointer select-none px-2">
+                <input type="checkbox" checked={showOptional} onChange={(e) => setShowOptional(e.target.checked)} />
+                Show optional
+              </label>
+              {nextUnbeatenIdx != null && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    document.getElementById(`order-${nextUnbeatenIdx}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                  }}
+                  className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-[var(--accent-soft)] text-[var(--accent)] border border-[var(--accent-border)] text-xs font-semibold cursor-pointer"
+                >
+                  <ArrowDown className="w-3.5 h-3.5" /> Next Unbeaten
+                </button>
               )}
-            >
-              {c}
-            </button>
-          ))}
+            </>
+          )}
         </div>
-      </div>
 
-      <div className="space-y-4">
-        {shown.map((boss) => (
-          <BossTeamCard key={boss.id} boss={boss} />
-        ))}
-        {shown.length === 0 && (
-          <div className="surface rounded-xl py-16 text-center text-sm text-[var(--text-muted)]">
-            No bosses match your search.
+        {view === 'cards' && (
+          <div className="flex flex-wrap gap-1.5">
+            {CATEGORIES.map((c) => (
+              <button
+                key={c}
+                type="button"
+                onClick={() => {
+                  setCategory(c);
+                  setLimit(24);
+                }}
+                className={cn(
+                  'px-3 py-1 rounded-lg text-xs font-semibold border transition cursor-pointer',
+                  category === c
+                    ? 'bg-[var(--accent)] text-white border-[var(--accent)]'
+                    : 'bg-[var(--bg-surface-2)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:bg-[var(--bg-surface-hover)]',
+                )}
+              >
+                {c}
+              </button>
+            ))}
           </div>
         )}
       </div>
 
-      {filtered.length > limit && (
-        <div className="flex justify-center">
-          <button
-            type="button"
-            onClick={() => setLimit((l) => l + 24)}
-            className="px-5 py-2.5 rounded-xl surface hover:border-[var(--border-strong)] text-sm font-semibold cursor-pointer"
-          >
-            Load more ({filtered.length - limit} remaining)
-          </button>
+      {view === 'timeline' ? (
+        <div className="space-y-6">
+          {timelineGroups.map((group) => (
+            <section key={group.capLabel} className="space-y-2.5">
+              <div className="flex items-center gap-2">
+                <span className="px-2.5 py-1 rounded-full bg-[var(--accent)] text-white font-mono-num text-xs font-bold">
+                  {group.capLabel}
+                </span>
+                <div className="flex-1 h-px bg-[var(--border-subtle)]" />
+                <span className="text-[11px] font-mono-num text-[var(--text-muted)]">{group.items.length} battles</span>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                {group.items.map((item) => {
+                  const boss = item.matchedBoss;
+                  const beaten = boss ? tracker.bossesBeaten.includes(boss.id) : false;
+                  const isNext = item.idx === nextUnbeatenIdx;
+                  return (
+                    <div
+                      key={item.idx}
+                      id={`order-${item.idx}`}
+                      className={cn(
+                        'surface rounded-xl p-3.5 flex items-center justify-between gap-2 transition',
+                        beaten && 'border-emerald-500/45 bg-emerald-500/5',
+                        isNext && 'ring-2 ring-[var(--accent)]/60',
+                      )}
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          {boss ? (
+                            <Link to={`/bosses/${boss.id}`} className="font-bold text-sm text-[var(--text-primary)] hover:text-[var(--accent)] truncate">
+                              {item.name}
+                            </Link>
+                          ) : (
+                            <span className="font-bold text-sm text-[var(--text-primary)] truncate">{item.name}</span>
+                          )}
+                          {item.optional && (
+                            <span className="px-1.5 py-0.5 rounded bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] text-[9px] font-bold uppercase text-[var(--text-muted)]">
+                              Optional
+                            </span>
+                          )}
+                          {isNext && (
+                            <span className="px-1.5 py-0.5 rounded bg-[var(--accent-soft)] text-[var(--accent)] text-[9px] font-bold uppercase">
+                              Next
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-[var(--text-muted)] truncate">
+                          {item.location}
+                          {boss ? ` · ${boss.team.length} mons` : ''}
+                        </div>
+                      </div>
+                      {boss && (
+                        <button
+                          type="button"
+                          onClick={() => toggleBossBeaten(boss.id)}
+                          aria-label={`Mark ${item.name} beaten`}
+                          className={cn(
+                            'p-1.5 rounded-lg border shrink-0 cursor-pointer transition',
+                            beaten
+                              ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border-emerald-500/40'
+                              : 'bg-[var(--bg-surface-2)] text-[var(--text-muted)] border-[var(--border-subtle)] hover:text-[var(--text-primary)]',
+                          )}
+                        >
+                          <CheckCircle2 className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          ))}
+          {timelineGroups.length === 0 && (
+            <div className="surface rounded-xl py-16 text-center text-sm text-[var(--text-muted)]">
+              No trainers in order match your search.
+            </div>
+          )}
         </div>
+      ) : (
+        <>
+          <div className="space-y-4">
+            {shown.map((boss) => (
+              <BossTeamCard key={boss.id} boss={boss} />
+            ))}
+            {shown.length === 0 && (
+              <div className="surface rounded-xl py-16 text-center text-sm text-[var(--text-muted)]">
+                No bosses match your search.
+              </div>
+            )}
+          </div>
+
+          {filtered.length > limit && (
+            <div className="flex justify-center">
+              <button
+                type="button"
+                onClick={() => setLimit((l) => l + 24)}
+                className="px-5 py-2.5 rounded-xl surface hover:border-[var(--border-strong)] text-sm font-semibold cursor-pointer"
+              >
+                Load more ({filtered.length - limit} remaining)
+              </button>
+            </div>
+          )}
+        </>
       )}
     </div>
   );
