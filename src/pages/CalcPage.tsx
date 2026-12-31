@@ -33,6 +33,7 @@ import {
   computeMonStats,
   getEffectiveSpeed,
   getTypeName,
+  isDynamicBossLevel,
   isGrounded,
   type FieldState,
   type MoveCalcResult,
@@ -163,14 +164,24 @@ export const CalcPage: React.FC = () => {
   const safePlayerIdx = Math.min(activePlayerIdx, Math.max(0, effectiveTeam.length - 1));
   const playerMon = effectiveTeam[safePlayerIdx];
 
+  const playerMaxLevel = useMemo(
+    () => (effectiveTeam.length > 0 ? Math.max(...effectiveTeam.map((m) => m.level)) : undefined),
+    [effectiveTeam],
+  );
+
+  const hasDynamicBossLevels = useMemo(
+    () => Boolean(selectedBoss?.team.some((bp) => isDynamicBossLevel(bp.level))),
+    [selectedBoss],
+  );
+
   const bossTeamSets = useMemo(() => {
     if (!data || !selectedBoss) return [];
     return selectedBoss.team.map((bp, idx) => {
-      const base = bossMonToCalcSet(bp, data, selectedBoss.levelCap || 50, minGrind);
+      const base = bossMonToCalcSet(bp, data, selectedBoss.levelCap || 50, minGrind, playerMaxLevel);
       const ov = bossOverrides[idx];
       return ov ? { ...base, ...ov, boosts: ov.boosts ?? base.boosts } : base;
     });
-  }, [data, selectedBoss, minGrind, bossOverrides]);
+  }, [data, selectedBoss, minGrind, bossOverrides, playerMaxLevel]);
 
   const safeBossIdx = Math.min(activeBossIdx, Math.max(0, bossTeamSets.length - 1));
   const bossMon = bossTeamSets[safeBossIdx];
@@ -624,6 +635,14 @@ export const CalcPage: React.FC = () => {
             </option>
           ))}
         </select>
+        {hasDynamicBossLevels && playerMaxLevel != null && (
+          <span
+            className="text-[11px] font-semibold px-2 py-1 rounded-lg bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-500/30 shrink-0 whitespace-nowrap"
+            title="Boss levels automatically scale relative to the highest-level Pokémon on your current calculator team"
+          >
+            Scaled to max Lv.{playerMaxLevel}
+          </span>
+        )}
         <Link
           to={`/bosses/${selectedBoss.id}`}
           className="text-xs font-semibold text-[var(--accent)] hover:underline shrink-0 inline-flex items-center gap-1"
@@ -1236,7 +1255,16 @@ export const CalcPage: React.FC = () => {
                   <div className="min-w-0 flex-1 space-y-0.5">
                     <div className="flex items-start justify-between gap-1.5">
                       <span className="font-bold text-xs text-[var(--text-primary)] leading-tight">{bossMon.speciesName}</span>
-                      <span className="font-mono-num text-[11px] font-bold text-[var(--accent)] shrink-0">Lv.{bossMon.level}</span>
+                      <span
+                        className="font-mono-num text-[11px] font-bold text-[var(--accent)] shrink-0"
+                        title={
+                          isDynamicBossLevel(selectedBoss.team[safeBossIdx]?.level || '')
+                            ? `Formula: ${selectedBoss.team[safeBossIdx]?.level} (your max: Lv.${playerMaxLevel ?? '—'})`
+                            : undefined
+                        }
+                      >
+                        Lv.{bossMon.level}
+                      </span>
                     </div>
                     {bossSp && (
                       <div className="flex gap-1 flex-wrap">

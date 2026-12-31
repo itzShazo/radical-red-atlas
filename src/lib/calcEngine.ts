@@ -366,15 +366,47 @@ export function getEffectiveSpeed(
   return Math.max(1, spe);
 }
 
+export function isDynamicBossLevel(rawLevel: string): boolean {
+  const s = (rawLevel || '').trim();
+  return Boolean(s) && !/^(?:lv\.?\s*)?\d+$/i.test(s);
+}
+
+export function resolveBossLevel(
+  rawLevel: string,
+  playerMaxLevel?: number,
+  fallbackLevel = 50,
+): number {
+  const s = (rawLevel || '').trim();
+  if (!s) return Math.max(1, Math.min(100, fallbackLevel));
+
+  // Pure numeric or "Lv. 13"
+  const fixedMatch = s.match(/^(?:lv\.?\s*)?(\d+)$/i);
+  if (fixedMatch) {
+    const lv = parseInt(fixedMatch[1], 10);
+    return Number.isFinite(lv) && lv >= 1 && lv <= 100 ? lv : fallbackLevel;
+  }
+
+  // Dynamic scaling: "Highest Lv", "Highest Lv -2", "Highest Level - 3", "Player Max Level", "Highest Lv +1", etc.
+  const dynMatch = s.match(/(?:highest|player\s*max|max)\s*(?:lv\.?|level)?\s*(?:([+-])\s*(\d+))?/i);
+  if (dynMatch) {
+    const base = playerMaxLevel != null && Number.isFinite(playerMaxLevel) ? playerMaxLevel : fallbackLevel;
+    const sign = dynMatch[1] === '-' ? -1 : 1;
+    const offset = dynMatch[2] ? parseInt(dynMatch[2], 10) * sign : 0;
+    return Math.max(1, Math.min(100, Math.round(base + offset)));
+  }
+
+  return Math.max(1, Math.min(100, fallbackLevel));
+}
+
 export function bossMonToCalcSet(
   bp: BossPokemon,
   data: AtlasDataset,
   fallbackLevel = 50,
   minGrind = true,
+  playerMaxLevel?: number,
 ): CalcMonSet {
   const sp = bp.speciesId != null ? data.speciesById[bp.speciesId] : resolveSpeciesByName(bp.speciesName, data);
-  const parsedLv = parseInt(bp.level.replace(/[^\d]/g, ''), 10);
-  const level = Number.isFinite(parsedLv) && parsedLv >= 1 && parsedLv <= 100 ? parsedLv : fallbackLevel;
+  const level = resolveBossLevel(bp.level, playerMaxLevel, fallbackLevel);
   const cleanNature = bp.nature?.split('/')[0]?.trim() || 'Serious';
   const cleanAbility = (bp.abilityId != null ? data.abilitiesById[bp.abilityId]?.name : undefined)
     || bp.ability?.split('/')[0]?.replace(/\s*\([^)]*\)\s*/g, '').trim()
