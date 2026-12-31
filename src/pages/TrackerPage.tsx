@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowRight,
+  ArrowUpCircle,
   Box,
   Calculator,
   CheckCircle2,
@@ -15,6 +16,7 @@ import {
   Skull,
   Sparkles,
   Trash2,
+  Undo2,
   Upload,
   Users,
   X,
@@ -135,9 +137,10 @@ export const TrackerPage: React.FC = () => {
   const [filterMode, setFilterMode] = useState<'all' | 'done' | 'todo'>('all');
   const [msg, setMsg] = useState<{ text: string; kind: 'success' | 'error' } | null>(null);
 
-  // Encounters bucket filter + expanded inline editor
+  // Encounters bucket filter + expanded inline editor + branching evo menu
   const [encBucket, setEncBucket] = useState<EncounterBucket>('all');
   const [expandedLoc, setExpandedLoc] = useState<string | null>(null);
+  const [evoMenuLoc, setEvoMenuLoc] = useState<string | null>(null);
 
   // Starter dropdown state
   const [starterOpen, setStarterOpen] = useState(false);
@@ -374,7 +377,7 @@ export const TrackerPage: React.FC = () => {
   const summaryCards: { id: TrackerTab; label: string; val: string; pct: number; color: string }[] = [
     { id: 'caps', label: 'Level Caps', val: `${tracker.capsCleared.length}/${totalCaps}`, pct: (tracker.capsCleared.length / Math.max(1, totalCaps)) * 100, color: 'bg-[var(--accent)]' },
     { id: 'bosses', label: 'Bosses Beaten', val: `${tracker.bossesBeaten.length}/${totalBosses}`, pct: (tracker.bossesBeaten.length / Math.max(1, totalBosses)) * 100, color: 'bg-amber-500' },
-    { id: 'tms', label: 'TMs Collected', val: `${tracker.tmsCollected.length}/${totalTms}`, pct: (tracker.tmsCollected.length / Math.max(1, totalTms)) * 100, color: 'bg-sky-500' },
+    { id: 'tms', label: 'TMs & HMs', val: `${tracker.tmsCollected.length}/${totalTms}`, pct: (tracker.tmsCollected.length / Math.max(1, totalTms)) * 100, color: 'bg-sky-500' },
     { id: 'megas', label: 'Mega Stones', val: `${tracker.megaStonesCollected.length}/${totalMegas}`, pct: (tracker.megaStonesCollected.length / Math.max(1, totalMegas)) * 100, color: 'bg-emerald-500' },
   ];
 
@@ -474,6 +477,55 @@ export const TrackerPage: React.FC = () => {
       patchLog({ [kind]: base });
     };
 
+    const validEvos = sp
+      ? sp.evolutions
+          .map((ev) => ({ ev, target: data.speciesById[ev.targetId] }))
+          .filter((x): x is { ev: typeof sp.evolutions[number]; target: SpeciesEntry } => Boolean(x.target && !x.target.isMega))
+      : [];
+    const canUndoEvo = Boolean(log.evoHistory && log.evoHistory.length > 0);
+
+    const handleEvolve = (target: SpeciesEntry) => {
+      // Preserve matching ability slot if the current ability matches one of the pre-evo's abilities
+      let nextAbility = log.ability;
+      if (sp && log.ability) {
+        const slotIdx = sp.abilities.findIndex(
+          (a) => data.abilitiesById[a.id]?.name.toLowerCase() === log.ability?.toLowerCase(),
+        );
+        if (slotIdx !== -1) {
+          const match = target.abilities[slotIdx] || target.abilities[0];
+          if (match) nextAbility = data.abilitiesById[match.id]?.name || log.ability;
+        }
+      } else if (target.abilities[0]) {
+        nextAbility = data.abilitiesById[target.abilities[0].id]?.name;
+      }
+      const nextHistory = [
+        ...(log.evoHistory || []),
+        { pokemon: log.pokemon, speciesId: log.speciesId, ability: log.ability },
+      ].slice(-5);
+      patchLog({
+        pokemon: target.displayName,
+        speciesId: target.id,
+        ability: nextAbility,
+        evoHistory: nextHistory,
+      });
+      setEvoMenuLoc(null);
+      showMsg(`Evolved ${log.pokemon} → ${target.displayName}!`, 'success');
+    };
+
+    const handleUndoEvolve = () => {
+      const hist = log.evoHistory || [];
+      if (!hist.length) return;
+      const prev = hist[hist.length - 1];
+      const nextHistory = hist.slice(0, -1);
+      patchLog({
+        pokemon: prev.pokemon,
+        speciesId: prev.speciesId,
+        ability: prev.ability ?? log.ability,
+        evoHistory: nextHistory.length ? nextHistory : undefined,
+      });
+      showMsg(`Reverted ${log.pokemon} → ${prev.pokemon}`, 'success');
+    };
+
     return (
       <div
         key={loc}
@@ -533,7 +585,7 @@ export const TrackerPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Right: Nickname + Status Switcher + Edit Stats + Delete */}
+          {/* Right: Nickname + Status Switcher + Evolve/Undo + Edit Stats + Delete */}
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <input
               value={log.nickname || ''}
@@ -556,6 +608,59 @@ export const TrackerPage: React.FC = () => {
                 <option value={log.status}>{log.status === 'caught' ? 'Caught (Active)' : 'Alive (Active)'}</option>
               )}
             </select>
+            {validEvos.length === 1 && (
+              <button
+                type="button"
+                onClick={() => handleEvolve(validEvos[0].target)}
+                title={validEvos[0].ev.methodText || `Evolve into ${validEvos[0].target.displayName}`}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-xs font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/35 hover:bg-emerald-500/25 cursor-pointer transition whitespace-nowrap"
+              >
+                <ArrowUpCircle className="w-3.5 h-3.5" />
+                Evolve → {validEvos[0].target.displayName}
+              </button>
+            )}
+            {validEvos.length > 1 && (
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setEvoMenuLoc(evoMenuLoc === loc ? null : loc)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-xs font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/35 hover:bg-emerald-500/25 cursor-pointer transition whitespace-nowrap"
+                >
+                  <ArrowUpCircle className="w-3.5 h-3.5" />
+                  Evolve <ChevronDown className={cn('w-3 h-3 transition', evoMenuLoc === loc && 'rotate-180')} />
+                </button>
+                {evoMenuLoc === loc && (
+                  <div className="absolute right-0 z-50 mt-1 w-60 surface rounded-xl shadow-2xl border border-[var(--border-strong)] overflow-hidden divide-y divide-[var(--border-subtle)]/50">
+                    {validEvos.map(({ ev, target }) => (
+                      <button
+                        key={target.id}
+                        type="button"
+                        onClick={() => handleEvolve(target)}
+                        className="w-full px-3 py-2 flex items-center gap-2 text-left hover:bg-[var(--bg-surface-2)] cursor-pointer text-xs"
+                      >
+                        <PokemonSprite species={target} alt={target.displayName} size={26} />
+                        <div className="min-w-0">
+                          <div className="font-bold text-[var(--text-primary)] truncate">{target.displayName}</div>
+                          {ev.methodText && (
+                            <div className="text-[10px] text-[var(--text-muted)] truncate">{ev.methodText}</div>
+                          )}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+            {canUndoEvo && (
+              <button
+                type="button"
+                onClick={handleUndoEvolve}
+                title={`Undo evolution back to ${log.evoHistory![log.evoHistory!.length - 1].pokemon}`}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-xs font-semibold bg-[var(--bg-surface)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:border-amber-500 hover:text-amber-600 dark:hover:text-amber-400 cursor-pointer transition whitespace-nowrap"
+              >
+                <Undo2 className="w-3.5 h-3.5" /> Undo
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setExpandedLoc(isExp ? null : loc)}
@@ -1094,7 +1199,10 @@ export const TrackerPage: React.FC = () => {
                   >
                     <div className="min-w-0">
                       <div className="text-xs font-bold">
-                        <span className="font-mono-num text-[var(--accent)]">{tm.tm}</span> {tm.move}
+                        <span className={cn('font-mono-num', tm.tm.startsWith('HM') ? 'text-sky-600 dark:text-sky-400' : 'text-[var(--accent)]')}>
+                          {tm.tm}
+                        </span>{' '}
+                        {tm.move}
                       </div>
                       <div className="text-[10px] text-[var(--text-muted)] truncate">{tm.location}</div>
                     </div>

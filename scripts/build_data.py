@@ -1166,6 +1166,28 @@ def parse_items_guide(move_lookup: dict[str, int]) -> dict[str, Any]:
                 item_clean = m.group(1).strip() if m else part
                 overworld.append({"item": item_clean, "qty": qty or None, "location": f"{cur_area} — {loc}", "category": cur_area})
 
+    # Include HMs (HM01–HM07) from Overworld Items inside the TMs & HMs list so both the guide and tracker include them
+    existing_tm_codes = {t["tm"].upper() for t in tms}
+    hm_entries: list[dict[str, Any]] = []
+    for ov in overworld:
+        hm_match = re.match(r"^HM\s*0*(\d+)\s*[-–—]\s*(.+)$", ov["item"], re.IGNORECASE)
+        if not hm_match:
+            continue
+        hm_num = hm_match.group(1).zfill(2)
+        hm_label = f"HM{hm_num}"
+        if hm_label in existing_tm_codes:
+            continue
+        hm_move = hm_match.group(2).strip()
+        existing_tm_codes.add(hm_label)
+        hm_entries.append({
+            "tm": hm_label,
+            "move": hm_move,
+            "moveId": resolve_move_id(hm_move, move_lookup),
+            "location": ov["location"].replace("\n", " "),
+        })
+    hm_entries.sort(key=lambda x: x["tm"])
+    tms.extend(hm_entries)
+
     # Mega Stones
     mega_stones: list[dict[str, Any]] = []
     ws = wb["Mega Stones"]

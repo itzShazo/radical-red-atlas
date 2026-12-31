@@ -24,6 +24,46 @@ const ScrollToTop: React.FC = () => {
   return null;
 };
 
+class CalcErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  { hasError: boolean; message: string }
+> {
+  constructor(props: { children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false, message: '' };
+  }
+  static getDerivedStateFromError(err: Error) {
+    return { hasError: true, message: err?.message || 'Unexpected calculator error.' };
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="surface rounded-2xl p-8 max-w-lg mx-auto text-center space-y-3 mt-8">
+          <h2 className="text-lg font-extrabold text-red-500">Battle Calculator encountered an error</h2>
+          <p className="text-xs text-[var(--text-secondary)] font-mono-num">{this.state.message}</p>
+          <div className="flex justify-center gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => this.setState({ hasError: false, message: '' })}
+              className="px-4 py-2 rounded-lg text-xs font-bold bg-[var(--accent)] text-white cursor-pointer hover:opacity-90"
+            >
+              Retry
+            </button>
+            <a
+              href="#/bosses"
+              onClick={() => this.setState({ hasError: false, message: '' })}
+              className="px-4 py-2 rounded-lg text-xs font-semibold bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] text-[var(--text-primary)]"
+            >
+              Back to Bosses
+            </a>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 const AppRoutes: React.FC = () => {
   const { loading, error } = useAtlas();
 
@@ -58,17 +98,21 @@ const AppRoutes: React.FC = () => {
         <Route
           path="/calc"
           element={
-            <Suspense fallback={<div className="py-12 flex justify-center"><Loader2 className="w-6 h-6 animate-spin text-[var(--accent)]" /></div>}>
-              <CalcPage />
-            </Suspense>
+            <CalcErrorBoundary>
+              <Suspense fallback={<div className="py-12 flex justify-center"><Loader2 className="w-6 h-6 animate-spin text-[var(--accent)]" /></div>}>
+                <CalcPage />
+              </Suspense>
+            </CalcErrorBoundary>
           }
         />
         <Route
           path="/calc/:bossId"
           element={
-            <Suspense fallback={<div className="py-12 flex justify-center"><Loader2 className="w-6 h-6 animate-spin text-[var(--accent)]" /></div>}>
-              <CalcPage />
-            </Suspense>
+            <CalcErrorBoundary>
+              <Suspense fallback={<div className="py-12 flex justify-center"><Loader2 className="w-6 h-6 animate-spin text-[var(--accent)]" /></div>}>
+                <CalcPage />
+              </Suspense>
+            </CalcErrorBoundary>
           }
         />
         <Route path="/locations" element={<LocationsPage />} />

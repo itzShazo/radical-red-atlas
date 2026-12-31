@@ -12,10 +12,12 @@ import {
   type StatID,
 } from '@smogon/calc';
 import type { AtlasDataset, BossPokemon, CalcMonSet, CalcStats, MoveEntry, SpeciesEntry } from '../types';
-import { DEFAULT_EVS, DEFAULT_IVS, resolveMoveByName, resolveSpeciesByName } from './pokepaste';
+import { DEFAULT_EVS, DEFAULT_IVS, NATURES, resolveMoveByName, resolveSpeciesByName } from './pokepaste';
 import { normalizeText } from './utils';
 
 const GEN9 = Generations.get(9);
+const NATURES_MAP: Record<string, string> = Object.fromEntries(NATURES.map((n) => [n.toLowerCase(), n]));
+const COUNTER_MOVES = new Set(['mirror coat', 'counter', 'metal burst', 'comeuppance', 'bide']);
 
 export interface FieldState {
   weather: '' | 'Sun' | 'Rain' | 'Sand' | 'Snow';
@@ -248,7 +250,9 @@ export function isBallMove(name: string): boolean {
 
 export function isPriorityMove(name: string, moveEntry?: MoveEntry, ability?: string, hpPct = 100): number {
   const low = name.toLowerCase();
-  if (moveEntry && moveEntry.priority !== 0) return moveEntry.priority;
+  if (moveEntry && moveEntry.priority !== 0) {
+    return moveEntry.priority > 127 ? moveEntry.priority - 256 : moveEntry.priority;
+  }
   if (PRIORITY_OVERRIDE[low] != null) return PRIORITY_OVERRIDE[low];
   const ab = ability?.toLowerCase() || '';
   if (ab === 'prankster' && moveEntry?.split === 2) return 1;
@@ -481,9 +485,14 @@ function buildSmogonPokemon(mon: CalcMonSet, data: AtlasDataset, minGrind: boole
   const itemNorm = normalizeText(mon.item || '');
   const safeItem = itemNorm && itemNorm !== 'none' && itemNorm !== 'no item' ? mon.item : undefined;
 
+  const validNature =
+    mon.nature && Object.prototype.hasOwnProperty.call(NATURES_MAP, mon.nature.toLowerCase())
+      ? NATURES_MAP[mon.nature.toLowerCase()]
+      : 'Serious';
+
   const p = new Pokemon(GEN9, smogonName, {
     level: mon.level,
-    nature: mon.nature || 'Serious',
+    nature: validNature,
     ability: smogonAb,
     item: safeItem,
     evs,
@@ -747,6 +756,39 @@ export function calcSingleMove(
   let koText = 'Immune';
 
   if (!isImmune) {
+    const mvLowPre = mvBuilt.displayName.toLowerCase();
+    if (COUNTER_MOVES.has(mvLowPre)) {
+      return {
+        moveName: mvBuilt.displayName,
+        moveId: mvBuilt.entry?.id,
+        moveEntry: mvBuilt.entry,
+        type: mvBuilt.typeName,
+        category: mvBuilt.category,
+        power: 0,
+        accuracy: mvBuilt.acc,
+        priority: mvBuilt.priority,
+        rolls: [0],
+        minDmg: 0,
+        maxDmg: 0,
+        minPct: 0,
+        maxPct: 0,
+        defenderMaxHp: defMaxHp,
+        defenderCurHp: defCurHp,
+        aiDmg: 0,
+        aiPct: 0,
+        aiSeesKO: false,
+        realCanOHKO: false,
+        guaranteedOHKO: false,
+        highRollBlindSpot: false,
+        is2HKO: false,
+        is3HKO: false,
+        effectiveness: effRaw,
+        koText: 'Counter / Var',
+        desc: `${mvBuilt.displayName} deals damage based on the opponent's last hit.`,
+        isImmune: false,
+      };
+    }
+
     let result;
     try {
       result = calculate(GEN9, atkBuilt.pokemon, defBuilt.pokemon, mvBuilt.move, field);
@@ -814,7 +856,13 @@ export function calcSingleMove(
       (defender.curHpPct ?? 100) >= 100 &&
       (defender.item.toLowerCase() === 'focus sash' || (defAb === 'sturdy' && !ignoresAb));
 
-    desc = result.desc();
+    try {
+      desc = result.desc();
+    } catch {
+      const minR = Math.min(...rolls);
+      const maxR = Math.max(...rolls);
+      desc = `${attacker.speciesName} ${mvBuilt.displayName} vs. ${defender.speciesName}: ${minR}–${maxR} / ${defMaxHp}`;
+    }
     if (rrMult !== 1) {
       desc += ` [RR ${rrMult}x ability]`;
     }

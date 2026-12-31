@@ -21,6 +21,7 @@ export interface RouteEncounterLog {
   moves?: string[];
   ivs?: CalcStats;
   evs?: CalcStats;
+  evoHistory?: { pokemon: string; speciesId?: number; ability?: string }[];
 }
 
 export interface TrackerState {
@@ -127,6 +128,17 @@ function sanitizeTracker(raw: unknown): TrackerState {
         moves: Array.isArray(e.moves) ? e.moves.filter((x): x is string => typeof x === 'string').slice(0, 4) : undefined,
         ivs: e.ivs && typeof e.ivs === 'object' ? sanitizeCalcStats(e.ivs, 31) : undefined,
         evs: e.evs && typeof e.evs === 'object' ? sanitizeCalcStats(e.evs, 0) : undefined,
+        evoHistory: Array.isArray(e.evoHistory)
+          ? e.evoHistory
+              .filter((h): h is Record<string, unknown> => Boolean(h && typeof h === 'object' && !Array.isArray(h)))
+              .filter((h) => typeof h.pokemon === 'string' && h.pokemon.trim())
+              .slice(-5)
+              .map((h) => ({
+                pokemon: (h.pokemon as string).trim(),
+                speciesId: typeof h.speciesId === 'number' && Number.isFinite(h.speciesId) ? h.speciesId : undefined,
+                ability: typeof h.ability === 'string' ? h.ability : undefined,
+              }))
+          : undefined,
       };
     }
   }
