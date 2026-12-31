@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowDown, ArrowLeft, Check, CheckCircle2, ChevronDown, Copy, ListOrdered, ShieldAlert, Sparkles, LayoutGrid } from 'lucide-react';
+import { ArrowDown, ArrowLeft, Calculator, Check, CheckCircle2, ChevronDown, Copy, ListOrdered, ShieldAlert, Sparkles, LayoutGrid } from 'lucide-react';
 import { useAtlas } from '../context/AtlasContext';
 import type { BossBattle } from '../types';
 import { bossToShowdownPaste, cn, detectItemTab, formatBossLevel, getLevelCapForMode, normalizeText } from '../lib/utils';
@@ -112,7 +112,15 @@ const BossTeamCard: React.FC<{ boss: BossBattle; expanded?: boolean }> = ({ boss
           )}
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
+          <Link
+            to={`/calc/${boss.id}`}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-[var(--accent-soft)] hover:bg-[var(--accent)] text-[var(--accent)] hover:text-white border border-[var(--accent)]/30 transition"
+            title="Open boss in Battle & AI Calculator"
+          >
+            <Calculator className="w-3.5 h-3.5" />
+            Calc
+          </Link>
           <button
             type="button"
             onClick={handleCopy}

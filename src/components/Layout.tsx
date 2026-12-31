@@ -3,6 +3,7 @@ import { NavLink, Link } from 'react-router-dom';
 import {
   Backpack,
   BookOpen,
+  Calculator,
   ClipboardCheck,
   Compass,
   Egg,
@@ -28,6 +29,7 @@ const NAV = [
   { to: '/', label: 'Overview', icon: Home, end: true },
   { to: '/pokedex', label: 'Pokédex', icon: Sparkles },
   { to: '/bosses', label: 'Bosses', icon: Swords },
+  { to: '/calc', label: 'Battle & AI Calc', icon: Calculator },
   { to: '/locations', label: 'Locations & Raids', icon: MapPin },
   { to: '/items', label: 'Items, TMs & Tutors', icon: Backpack },
   { to: '/moves', label: 'Moves', icon: Zap },

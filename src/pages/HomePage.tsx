@@ -4,6 +4,7 @@ import {
   ArrowRight,
   Backpack,
   BookOpen,
+  Calculator,
   CheckCircle2,
   ClipboardCheck,
   Egg,
@@ -54,6 +55,14 @@ export const HomePage: React.FC = () => {
       stat: `${data.bosses.filter((b) => b.mode === (mode === 'hardcore' ? 'hardcore' : 'default')).length} battles`,
       desc: 'Full Default & Hardcore teams, EVs, speeds, Showdown export & spoiler shield.',
       accent: 'text-amber-500',
+    },
+    {
+      to: '/calc',
+      title: 'Battle & AI Calc',
+      icon: Calculator,
+      stat: 'v4.1 AI',
+      desc: 'Import your Poképaste or Run Tracker team, check OHKOs, and predict RR 4.1 AI moves & switch-ins.',
+      accent: 'text-[var(--accent)]',
     },
     {
       to: '/locations',

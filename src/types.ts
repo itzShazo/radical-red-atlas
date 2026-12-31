@@ -227,3 +227,32 @@ export interface AtlasDataset {
   restrictions: RestrictionsData;
   guides: GuidesData;
 }
+
+export interface CalcStats {
+  hp: number;
+  atk: number;
+  def: number;
+  spa: number;
+  spd: number;
+  spe: number;
+}
+
+export interface CalcMonSet {
+  id: string;
+  nickname?: string;
+  speciesName: string;
+  speciesId?: number;
+  level: number;
+  nature: string;
+  ability: string;
+  item: string;
+  gender?: 'M' | 'F';
+  moves: string[];
+  ivs: CalcStats;
+  evs: CalcStats;
+  boosts?: Partial<CalcStats>;
+  status?: '' | 'brn' | 'par' | 'psn' | 'tox' | 'slp' | 'frz';
+  curHpPct?: number;
+  source?: 'paste' | 'tracker' | 'manual';
+}
+

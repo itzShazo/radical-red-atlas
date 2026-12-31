@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
-import type { AtlasDataset, GameMode } from '../types';
+import type { AtlasDataset, CalcMonSet, CalcStats, GameMode } from '../types';
 import { loadAtlasData } from '../lib/data';
 
 export type EncounterStatus = 'caught' | 'alive' | 'boxed' | 'dead' | 'missed';
@@ -22,6 +22,7 @@ export interface TrackerState {
   tmsCollected: string[];
   megaStonesCollected: string[];
   encounters: Record<string, RouteEncounterLog>;
+  calcTeam: CalcMonSet[];
 }
 
 const DEFAULT_TRACKER: TrackerState = {
@@ -32,6 +33,7 @@ const DEFAULT_TRACKER: TrackerState = {
   tmsCollected: [],
   megaStonesCollected: [],
   encounters: {},
+  calcTeam: [],
 };
 
 const STORAGE_KEYS = {
@@ -44,6 +46,47 @@ const STORAGE_KEYS = {
 function sanitizeStringArray(val: unknown): string[] {
   if (!Array.isArray(val)) return [];
   return Array.from(new Set(val.filter((x): x is string => typeof x === 'string' && x.length > 0)));
+}
+
+function sanitizeCalcStats(raw: unknown, fallback: number): CalcStats {
+  const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const clamp = (v: unknown) =>
+    typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(252, Math.round(v))) : fallback;
+  return {
+    hp: clamp(obj.hp),
+    atk: clamp(obj.atk),
+    def: clamp(obj.def),
+    spa: clamp(obj.spa),
+    spd: clamp(obj.spd),
+    spe: clamp(obj.spe),
+  };
+}
+
+function sanitizeCalcTeam(raw: unknown): CalcMonSet[] {
+  if (!Array.isArray(raw)) return [];
+  const out: CalcMonSet[] = [];
+  for (const item of raw.slice(0, 30)) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const m = item as Record<string, unknown>;
+    if (typeof m.speciesName !== 'string' || !m.speciesName.trim()) continue;
+    out.push({
+      id: typeof m.id === 'string' && m.id ? m.id : `mon-${Math.random().toString(36).slice(2, 9)}`,
+      nickname: typeof m.nickname === 'string' ? m.nickname : undefined,
+      speciesName: m.speciesName.trim(),
+      speciesId: typeof m.speciesId === 'number' && Number.isFinite(m.speciesId) ? m.speciesId : undefined,
+      level: typeof m.level === 'number' && Number.isFinite(m.level) ? Math.max(1, Math.min(100, Math.round(m.level))) : 50,
+      nature: typeof m.nature === 'string' && m.nature ? m.nature : 'Serious',
+      ability: typeof m.ability === 'string' ? m.ability : '',
+      item: typeof m.item === 'string' ? m.item : '',
+      gender: m.gender === 'M' || m.gender === 'F' ? m.gender : undefined,
+      moves: Array.isArray(m.moves) ? m.moves.filter((x): x is string => typeof x === 'string').slice(0, 4) : [],
+      ivs: sanitizeCalcStats(m.ivs, 31),
+      evs: sanitizeCalcStats(m.evs, 0),
+      curHpPct: typeof m.curHpPct === 'number' && Number.isFinite(m.curHpPct) ? Math.max(1, Math.min(100, m.curHpPct)) : 100,
+      source: m.source === 'paste' || m.source === 'tracker' || m.source === 'manual' ? m.source : 'manual',
+    });
+  }
+  return out;
 }
 
 function sanitizeTracker(raw: unknown): TrackerState {
@@ -76,6 +119,7 @@ function sanitizeTracker(raw: unknown): TrackerState {
     tmsCollected: sanitizeStringArray(obj.tmsCollected),
     megaStonesCollected: sanitizeStringArray(obj.megaStonesCollected),
     encounters,
+    calcTeam: sanitizeCalcTeam(obj.calcTeam),
   };
 }
 
@@ -117,6 +161,7 @@ interface AtlasContextValue {
   toggleTmCollected: (tm: string) => void;
   toggleMegaCollected: (item: string) => void;
   setEncounterLog: (location: string, log: RouteEncounterLog | null) => void;
+  setCalcTeam: (team: CalcMonSet[]) => void;
   importTracker: (json: string) => boolean;
   resetTracker: () => void;
   searchOpen: boolean;
@@ -269,6 +314,10 @@ export const AtlasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     });
   }, []);
 
+  const setCalcTeam = useCallback((team: CalcMonSet[]) => {
+    setTracker((t) => ({ ...t, calcTeam: team }));
+  }, []);
+
   const importTracker = useCallback((json: string) => {
     try {
       const parsed = JSON.parse(json) as unknown;
@@ -303,6 +352,7 @@ export const AtlasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         toggleTmCollected,
         toggleMegaCollected,
         setEncounterLog,
+        setCalcTeam,
         importTracker,
         resetTracker,
         searchOpen,

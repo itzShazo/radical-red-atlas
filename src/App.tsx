@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { Suspense, useEffect } from 'react';
 import { HashRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
 import { AtlasProvider, useAtlas } from './context/AtlasContext';
@@ -13,6 +13,8 @@ import { AbilityDetailPage, MoveDetailPage, MovesAbilitiesPage } from './pages/M
 import { WonderEggsPage } from './pages/WonderEggsPage';
 import { GuidesPage } from './pages/GuidesPage';
 import { TrackerPage } from './pages/TrackerPage';
+
+const CalcPage = React.lazy(() => import('./pages/CalcPage').then((m) => ({ default: m.CalcPage })));
 
 const ScrollToTop: React.FC = () => {
   const { pathname } = useLocation();
@@ -53,6 +55,22 @@ const AppRoutes: React.FC = () => {
         <Route path="/pokedex/:id" element={<PokemonDetailPage />} />
         <Route path="/bosses" element={<BossesPage />} />
         <Route path="/bosses/:id" element={<BossesPage />} />
+        <Route
+          path="/calc"
+          element={
+            <Suspense fallback={<div className="py-12 flex justify-center"><Loader2 className="w-6 h-6 animate-spin text-[var(--accent)]" /></div>}>
+              <CalcPage />
+            </Suspense>
+          }
+        />
+        <Route
+          path="/calc/:bossId"
+          element={
+            <Suspense fallback={<div className="py-12 flex justify-center"><Loader2 className="w-6 h-6 animate-spin text-[var(--accent)]" /></div>}>
+              <CalcPage />
+            </Suspense>
+          }
+        />
         <Route path="/locations" element={<LocationsPage />} />
         <Route path="/locations/:name" element={<LocationsPage />} />
         <Route path="/items" element={<ItemsPage />} />
