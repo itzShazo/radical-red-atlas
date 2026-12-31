@@ -50,6 +50,7 @@ const STORAGE_KEYS = {
   mode: 'rr-atlas-mode',
   spoilers: 'rr-atlas-hide-spoilers',
   tracker: 'rr-atlas-tracker',
+  randomizer: 'rr-atlas-randomizer',
 };
 
 function sanitizeStringArray(val: unknown): string[] {
@@ -180,6 +181,8 @@ interface AtlasContextValue {
   toggleMegaCollected: (item: string) => void;
   setEncounterLog: (location: string, log: RouteEncounterLog | null) => void;
   setCalcTeam: (team: CalcMonSet[]) => void;
+  randomizerMode: boolean;
+  toggleRandomizerMode: () => void;
   importTracker: (json: string) => boolean;
   resetTracker: () => void;
   searchOpen: boolean;
@@ -212,6 +215,9 @@ export const AtlasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [tracker, setTracker] = useState<TrackerState>(() =>
     readStorage<TrackerState>(STORAGE_KEYS.tracker, { ...DEFAULT_TRACKER }, sanitizeTracker),
   );
+  const [randomizerMode, setRandomizerMode] = useState<boolean>(() =>
+    readStorage<boolean>(STORAGE_KEYS.randomizer, false, (v) => (typeof v === 'boolean' ? v : false)),
+  );
   const [searchOpen, setSearchOpen] = useState(false);
 
   useEffect(() => {
@@ -236,6 +242,7 @@ export const AtlasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   useEffect(() => writeStorage(STORAGE_KEYS.mode, mode), [mode]);
   useEffect(() => writeStorage(STORAGE_KEYS.spoilers, hideSpoilers), [hideSpoilers]);
   useEffect(() => writeStorage(STORAGE_KEYS.tracker, tracker), [tracker]);
+  useEffect(() => writeStorage(STORAGE_KEYS.randomizer, randomizerMode), [randomizerMode]);
 
   // Cross-tab storage sync
   useEffect(() => {
@@ -248,6 +255,8 @@ export const AtlasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           setModeState(parsed as GameMode);
         } else if (e.key === STORAGE_KEYS.spoilers && typeof parsed === 'boolean') {
           setHideSpoilers(parsed);
+        } else if (e.key === STORAGE_KEYS.randomizer && typeof parsed === 'boolean') {
+          setRandomizerMode(parsed);
         } else if (e.key === STORAGE_KEYS.tracker) {
           setTracker(sanitizeTracker(parsed));
         }
@@ -336,6 +345,10 @@ export const AtlasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setTracker((t) => ({ ...t, calcTeam: team }));
   }, []);
 
+  const toggleRandomizerMode = useCallback(() => {
+    setRandomizerMode((v) => !v);
+  }, []);
+
   const importTracker = useCallback((json: string) => {
     try {
       const parsed = JSON.parse(json) as unknown;
@@ -371,6 +384,8 @@ export const AtlasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         toggleMegaCollected,
         setEncounterLog,
         setCalcTeam,
+        randomizerMode,
+        toggleRandomizerMode,
         importTracker,
         resetTracker,
         searchOpen,

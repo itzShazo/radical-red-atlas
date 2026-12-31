@@ -765,7 +765,17 @@ export function calcSingleMove(
 
     const rawRolls = result.damage;
     if (Array.isArray(rawRolls)) {
-      rolls = rawRolls.map((r) => (Array.isArray(r) ? r.reduce((a, b) => a + b, 0) : r));
+      if (rawRolls.length > 0 && Array.isArray(rawRolls[0])) {
+        // Multi-hit moves (Dual Wingbeat, Surging Strikes, Scale Shot, Parental Bond, etc.):
+        // @smogon/calc returns number[][] where each inner array is the 16 rolls for that hit.
+        const hitArrays = rawRolls as number[][];
+        const rollCount = hitArrays[0].length || 16;
+        rolls = Array.from({ length: rollCount }, (_, i) =>
+          hitArrays.reduce((sum, hit) => sum + (hit[i] ?? hit[0] ?? 0), 0),
+        );
+      } else {
+        rolls = rawRolls as number[];
+      }
     } else if (typeof rawRolls === 'number') {
       rolls = [rawRolls];
     } else {

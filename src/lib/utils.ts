@@ -406,4 +406,25 @@ export function compareLocations(a: string, b: string): number {
   return a.localeCompare(b);
 }
 
+export function getMegaFormsForSpecies(
+  sp: SpeciesEntry | undefined,
+  data: AtlasDataset,
+): { base?: SpeciesEntry; megas: SpeciesEntry[] } {
+  if (!sp) return { base: undefined, megas: [] };
+  const base = sp.isMega && sp.preEvoId != null ? data.speciesById[sp.preEvoId] || sp : sp;
+  const megaIds = new Set<number>();
+  for (const evo of base.evolutions) {
+    const target = data.speciesById[evo.targetId];
+    if (target?.isMega) megaIds.add(target.id);
+  }
+  for (const s of data.species) {
+    if (s.isMega && s.preEvoId === base.id) megaIds.add(s.id);
+  }
+  const megas = Array.from(megaIds)
+    .map((id) => data.speciesById[id])
+    .filter((s): s is SpeciesEntry => Boolean(s));
+  return { base, megas };
+}
+
+
 

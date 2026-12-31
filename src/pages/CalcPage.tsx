@@ -17,6 +17,7 @@ import {
   Plus,
   RotateCcw,
   Shield,
+  Shuffle,
   Sliders,
   Sparkles,
   Swords,
@@ -25,7 +26,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAtlas } from '../context/AtlasContext';
-import type { CalcMonSet, CalcStats } from '../types';
+import type { CalcMonSet, CalcStats, SpeciesEntry } from '../types';
 import {
   DEFAULT_FIELD,
   bossMonToCalcSet,
@@ -48,6 +49,7 @@ import {
 import { analyzeMatchup, type ScoredMove } from '../lib/rrAi';
 import { cn, getModeLabel, normalizeText } from '../lib/utils';
 import { ItemSprite, ModePill, PokemonSprite, SplitBadge, TypeBadge } from '../components/ui';
+import { AbilityPicker, MegaToggleBar, MovePicker } from '../components/SetEditorDropdowns';
 
 const SAMPLE_PASTE = `Psyduck @ Mystic Water
 Ability: Cloud Nine
@@ -105,7 +107,7 @@ function getDamageBarColor(res: MoveCalcResult): string {
 export const CalcPage: React.FC = () => {
   const { bossId } = useParams<{ bossId?: string }>();
   const navigate = useNavigate();
-  const { data, mode, tracker, setCalcTeam, hideSpoilers, revealedSpoilers, revealSpoiler } = useAtlas();
+  const { data, mode, tracker, setCalcTeam, randomizerMode, toggleRandomizerMode, hideSpoilers, revealedSpoilers, revealSpoiler } = useAtlas();
 
   const activeBossMode = mode === 'hardcore' ? 'hardcore' : 'default';
   const modeBosses = useMemo(
@@ -139,6 +141,7 @@ export const CalcPage: React.FC = () => {
   const [activePlayerIdx, setActivePlayerIdx] = useState(0);
   const [activeBossIdx, setActiveBossIdx] = useState(0);
   const [bossOverrides, setBossOverrides] = useState<Record<number, Partial<CalcMonSet>>>({});
+  const [playerBaseAbilities, setPlayerBaseAbilities] = useState<Record<string, string>>({});
   const [expandedMove, setExpandedMove] = useState<string | null>(null);
   const [switchViewMode, setSwitchViewMode] = useState<'actual' | 'theoretical'>('actual');
   const [field, setField] = useState<FieldState>(DEFAULT_FIELD);
@@ -202,8 +205,6 @@ export const CalcPage: React.FC = () => {
 
   // All names for datalists
   const speciesOptions = useMemo(() => (data ? data.species.map((s) => s.displayName) : []), [data]);
-  const moveOptions = useMemo(() => (data ? data.moves.map((m) => m.name) : []), [data]);
-  const abilityOptions = useMemo(() => (data ? data.abilities.map((a) => a.name) : []), [data]);
   const itemOptions = useMemo(() => (data ? data.items.map((i) => i.name) : []), [data]);
 
   // Team matchup matrix
@@ -354,6 +355,46 @@ export const CalcPage: React.FC = () => {
       ...prev,
       [idx]: { ...(prev[idx] || {}), ...patch },
     }));
+  };
+
+  const handlePlayerMegaSelect = (target: SpeciesEntry) => {
+    if (!playerMon) return;
+    const currentSp = playerMon.speciesId != null ? data.speciesById[playerMon.speciesId] : resolveSpeciesByName(playerMon.speciesName, data);
+    if (target.id === currentSp?.id) return;
+    if (target.isMega) {
+      // Save base ability before Mega Evolving so toggling back restores it
+      if (currentSp && !currentSp.isMega) {
+        setPlayerBaseAbilities((prev) => ({ ...prev, [playerMon.id]: playerMon.ability }));
+      }
+      const megaAb = target.abilities[0] ? data.abilitiesById[target.abilities[0].id]?.name || playerMon.ability : playerMon.ability;
+      updatePlayerMon({ speciesId: target.id, speciesName: target.displayName, ability: megaAb });
+    } else {
+      const savedBaseAb = playerBaseAbilities[playerMon.id];
+      const fallbackBaseAb = target.abilities[0] ? data.abilitiesById[target.abilities[0].id]?.name || '' : '';
+      updatePlayerMon({ speciesId: target.id, speciesName: target.displayName, ability: savedBaseAb ?? fallbackBaseAb });
+    }
+  };
+
+  const handleBossMegaSelect = (idx: number, target: SpeciesEntry) => {
+    const bp = selectedBoss.team[idx];
+    const origSp = bp.speciesId != null ? data.speciesById[bp.speciesId] : resolveSpeciesByName(bp.speciesName, data);
+    if (origSp && target.id === origSp.id) {
+      // Revert back to the boss's exact original species & ability
+      setBossOverrides((prev) => {
+        const cur = { ...(prev[idx] || {}) };
+        delete cur.speciesId;
+        delete cur.speciesName;
+        delete cur.ability;
+        return { ...prev, [idx]: cur };
+      });
+      return;
+    }
+    const targetAb = target.abilities[0] ? data.abilitiesById[target.abilities[0].id]?.name || '' : '';
+    updateBossOverride(idx, {
+      speciesId: target.id,
+      speciesName: target.displayName,
+      ability: targetAb,
+    });
   };
 
   const hcAntiSwitchChance =
@@ -511,8 +552,6 @@ export const CalcPage: React.FC = () => {
     <div className="space-y-4">
       {/* Shared datalists */}
       <datalist id="calc-species-list">{speciesOptions.map((n) => <option key={n} value={n} />)}</datalist>
-      <datalist id="calc-moves-list">{moveOptions.map((n) => <option key={n} value={n} />)}</datalist>
-      <datalist id="calc-abilities-list">{abilityOptions.map((n) => <option key={n} value={n} />)}</datalist>
       <datalist id="calc-items-list">{itemOptions.map((n) => <option key={n} value={n} />)}</datalist>
 
       {/* Header & Controls */}
@@ -557,7 +596,7 @@ export const CalcPage: React.FC = () => {
             type="button"
             onClick={() => setMinGrind((v) => !v)}
             className={cn(
-              'px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer',
+              'px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer whitespace-nowrap',
               minGrind
                 ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-700 dark:text-emerald-300'
                 : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-secondary)]',
@@ -568,8 +607,21 @@ export const CalcPage: React.FC = () => {
           </button>
           <button
             type="button"
+            onClick={toggleRandomizerMode}
+            className={cn(
+              'inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer whitespace-nowrap',
+              randomizerMode
+                ? 'bg-purple-500/20 border-purple-500/40 text-purple-600 dark:text-purple-300'
+                : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-secondary)]',
+            )}
+            title="Allow randomized abilities and moves in set editors (synced with Run Tracker)"
+          >
+            <Shuffle className="w-3 h-3" /> Randomizer: {randomizerMode ? 'ON' : 'OFF'}
+          </button>
+          <button
+            type="button"
             onClick={() => setShowAiGuide((v) => !v)}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer transition"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer transition whitespace-nowrap"
           >
             <Info className="w-3.5 h-3.5" /> AI Guide
           </button>
@@ -863,16 +915,19 @@ export const CalcPage: React.FC = () => {
                         </button>
                       </div>
                       {playerSp && (
-                        <div className="flex gap-1 flex-wrap">
-                          {playerSp.types.map((tid) => (
-                            <TypeBadge key={tid} type={data.typesById[tid]} size="xs" />
-                          ))}
-                          {playerStats && (
-                            <span className="font-mono-num text-[10px] text-[var(--text-muted)] ml-auto">
-                              HP {playerStats.hp} · Spe {playerStats.spe}
-                            </span>
-                          )}
-                        </div>
+                        <>
+                          <div className="flex gap-1 flex-wrap">
+                            {playerSp.types.map((tid) => (
+                              <TypeBadge key={tid} type={data.typesById[tid]} size="xs" />
+                            ))}
+                            {playerStats && (
+                              <span className="font-mono-num text-[10px] text-[var(--text-muted)] ml-auto">
+                                HP {playerStats.hp} · Spe {playerStats.spe}
+                              </span>
+                            )}
+                          </div>
+                          <MegaToggleBar species={playerSp} data={data} onSelectSpecies={handlePlayerMegaSelect} />
+                        </>
                       )}
                     </div>
                   </div>
@@ -913,15 +968,16 @@ export const CalcPage: React.FC = () => {
                   </div>
 
                   <div className="grid grid-cols-2 gap-2 text-xs">
-                    <label className="space-y-0.5">
+                    <div className="space-y-0.5">
                       <span className="text-[10px] font-semibold text-[var(--text-muted)]">Ability</span>
-                      <input
-                        list="calc-abilities-list"
+                      <AbilityPicker
                         value={playerMon.ability}
-                        onChange={(e) => updatePlayerMon({ ability: e.target.value })}
-                        className="w-full px-2 py-1 rounded-lg bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] text-[var(--text-primary)]"
+                        species={playerSp}
+                        data={data}
+                        randomizerMode={randomizerMode}
+                        onChange={(ab) => updatePlayerMon({ ability: ab })}
                       />
-                    </label>
+                    </div>
                     <label className="space-y-0.5">
                       <span className="text-[10px] font-semibold text-[var(--text-muted)]">Held Item</span>
                       <input
@@ -929,22 +985,28 @@ export const CalcPage: React.FC = () => {
                         value={playerMon.item}
                         onChange={(e) => updatePlayerMon({ item: e.target.value })}
                         placeholder="None"
-                        className="w-full px-2 py-1 rounded-lg bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] text-[var(--text-primary)]"
+                        className="w-full px-2 py-1.5 rounded-lg bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] text-[var(--text-primary)]"
                       />
                     </label>
                   </div>
 
                   <div className="space-y-1">
-                    <span className="text-[10px] font-semibold text-[var(--text-muted)]">Moves</span>
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-semibold text-[var(--text-muted)]">Moves</span>
+                      <span className="text-[9px] text-[var(--text-muted)]">
+                        {randomizerMode ? 'All moves' : 'Lv-Up → TM → Egg → Tutor'}
+                      </span>
+                    </div>
                     <div className="grid grid-cols-2 gap-1.5">
                       {[0, 1, 2, 3].map((slot) => (
-                        <input
+                        <MovePicker
                           key={slot}
-                          list="calc-moves-list"
                           value={playerMon.moves[slot] || ''}
-                          onChange={(e) => updatePlayerMove(slot, e.target.value)}
+                          species={playerSp}
+                          data={data}
+                          randomizerMode={randomizerMode}
                           placeholder={`Move ${slot + 1}`}
-                          className="w-full px-2 py-1 rounded-lg text-xs bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] text-[var(--text-primary)]"
+                          onChange={(mv) => updatePlayerMove(slot, mv)}
                         />
                       ))}
                     </div>
@@ -1267,9 +1329,16 @@ export const CalcPage: React.FC = () => {
                       </span>
                     </div>
                     {bossSp && (
-                      <div className="flex gap-1 flex-wrap">
-                        {bossSp.types.map((tid) => <TypeBadge key={tid} type={data.typesById[tid]} size="xs" />)}
-                      </div>
+                      <>
+                        <div className="flex gap-1 flex-wrap">
+                          {bossSp.types.map((tid) => <TypeBadge key={tid} type={data.typesById[tid]} size="xs" />)}
+                        </div>
+                        <MegaToggleBar
+                          species={bossSp}
+                          data={data}
+                          onSelectSpecies={(target) => handleBossMegaSelect(safeBossIdx, target)}
+                        />
+                      </>
                     )}
                     <div className="text-[11px] text-[var(--text-secondary)] truncate">
                       {bossMon.nature} · {bossMon.ability}

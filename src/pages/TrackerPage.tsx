@@ -33,6 +33,7 @@ import {
 } from '../lib/utils';
 import { DEFAULT_EVS, DEFAULT_IVS, NATURES } from '../lib/pokepaste';
 import { ItemSprite, ModePill, PokemonSprite, TypeBadge } from '../components/ui';
+import { AbilityPicker, MovePicker } from '../components/SetEditorDropdowns';
 
 const NATURE_MODS: Record<string, { plus?: keyof CalcStats; minus?: keyof CalcStats }> = {
   Lonely: { plus: 'atk', minus: 'def' }, Brave: { plus: 'atk', minus: 'spe' },
@@ -119,6 +120,8 @@ export const TrackerPage: React.FC = () => {
     toggleTmCollected,
     toggleMegaCollected,
     setEncounterLog,
+    randomizerMode,
+    toggleRandomizerMode,
     importTracker,
     resetTracker,
   } = useAtlas();
@@ -147,7 +150,6 @@ export const TrackerPage: React.FC = () => {
   const [newMon, setNewMon] = useState('');
   const [monOpen, setMonOpen] = useState(false);
   const [monQuery, setMonQuery] = useState('');
-  const [randomizerMode, setRandomizerMode] = useState(false);
   const [newNick, setNewNick] = useState('');
   const [newStatus, setNewStatus] = useState<EncounterStatus>('party');
   const [newShiny, setNewShiny] = useState(false);
@@ -452,9 +454,6 @@ export const TrackerPage: React.FC = () => {
     const lv = log.level ?? 50;
     const nature = log.nature ?? 'Serious';
     const computedStats = sp ? computeLocalStats(sp, lv, nature, ivs, evs) : null;
-    const speciesAbilityNames = sp
-      ? sp.abilities.map((a) => data.abilitiesById[a.id]?.name).filter((x): x is string => Boolean(x))
-      : [];
 
     const patchLog = (patch: Partial<RouteEncounterLog>) => {
       setEncounterLog(loc, { ...log, ...patch });
@@ -479,7 +478,7 @@ export const TrackerPage: React.FC = () => {
       <div
         key={loc}
         className={cn(
-          'rounded-xl border transition overflow-hidden',
+          'rounded-xl border transition',
           log.status === 'dead'
             ? 'border-red-500/30 bg-red-500/[0.03]'
             : log.status === 'party' || log.status === 'alive' || log.status === 'caught'
@@ -609,20 +608,16 @@ export const TrackerPage: React.FC = () => {
                   {NATURES.map((n) => <option key={n} value={n}>{n}</option>)}
                 </select>
               </label>
-              <label className="space-y-1">
+              <div className="space-y-1">
                 <span className="text-[10px] font-semibold uppercase text-[var(--text-muted)]">Ability</span>
-                <input
-                  list={`ab-list-${loc}`}
+                <AbilityPicker
                   value={log.ability || ''}
-                  onChange={(e) => patchLog({ ability: e.target.value })}
-                  placeholder="Ability..."
-                  className="w-full px-2 py-1.5 rounded-lg bg-[var(--bg-surface-2)] border border-[var(--border-subtle)]"
+                  species={sp}
+                  data={data}
+                  randomizerMode={randomizerMode}
+                  onChange={(ab) => patchLog({ ability: ab })}
                 />
-                <datalist id={`ab-list-${loc}`}>
-                  {speciesAbilityNames.map((n) => <option key={`sp-${n}`} value={n} />)}
-                  {data.abilities.map((a) => <option key={`all-${a.id}`} value={a.name} />)}
-                </datalist>
-              </label>
+              </div>
               <label className="space-y-1">
                 <span className="text-[10px] font-semibold uppercase text-[var(--text-muted)]">Held Item</span>
                 <input
@@ -662,16 +657,33 @@ export const TrackerPage: React.FC = () => {
 
             {/* Moves */}
             <div className="space-y-1.5">
-              <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">Moves (4)</div>
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                  Moves (4) — {randomizerMode ? 'All Moves (Randomizer)' : 'Level-Up → TM/HM → Egg → Tutor'}
+                </span>
+                <button
+                  type="button"
+                  onClick={toggleRandomizerMode}
+                  className={cn(
+                    'inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold border cursor-pointer transition',
+                    randomizerMode
+                      ? 'bg-purple-500/20 text-purple-600 dark:text-purple-300 border-purple-500/40'
+                      : 'bg-[var(--bg-surface-2)] text-[var(--text-muted)] border-[var(--border-subtle)] hover:border-[var(--border-strong)]',
+                  )}
+                >
+                  <Shuffle className="w-2.5 h-2.5" /> Randomizer: {randomizerMode ? 'ON' : 'OFF'}
+                </button>
+              </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
                 {[0, 1, 2, 3].map((slot) => (
-                  <input
+                  <MovePicker
                     key={slot}
-                    list="rr-moves-datalist"
                     value={moves[slot] || ''}
-                    onChange={(e) => setMoveAt(slot, e.target.value)}
+                    species={sp}
+                    data={data}
+                    randomizerMode={randomizerMode}
                     placeholder={`Move ${slot + 1}`}
-                    className="px-2.5 py-1.5 rounded-lg bg-[var(--bg-surface-2)] border border-[var(--border-subtle)]"
+                    onChange={(mv) => setMoveAt(slot, mv)}
                   />
                 ))}
               </div>
@@ -1169,7 +1181,7 @@ export const TrackerPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => {
-                    setRandomizerMode((r) => !r);
+                    toggleRandomizerMode();
                     setMonQuery('');
                   }}
                   className={cn(
@@ -1347,7 +1359,7 @@ export const TrackerPage: React.FC = () => {
                             <div>No route encounters match.</div>
                             <button
                               type="button"
-                              onClick={() => setRandomizerMode(true)}
+                              onClick={() => { if (!randomizerMode) toggleRandomizerMode(); }}
                               className="text-[var(--accent)] font-bold hover:underline cursor-pointer"
                             >
                               Switch to Randomizer mode to pick any Pokémon
@@ -1514,10 +1526,7 @@ export const TrackerPage: React.FC = () => {
         </section>
       )}
 
-      {/* Shared Datalists for Inline Move & Item Editors */}
-      <datalist id="rr-moves-datalist">
-        {data.moves.map((m) => <option key={m.id} value={m.name} />)}
-      </datalist>
+      {/* Shared Datalist for Held Item Editor */}
       <datalist id="rr-items-datalist">
         {data.items.map((i) => <option key={i.id} value={i.name} />)}
       </datalist>
