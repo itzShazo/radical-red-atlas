@@ -84,7 +84,7 @@ export const LocationsPage: React.FC = () => {
               </div>
               <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">{locName}</h1>
               <p className="text-xs text-[var(--text-muted)] mt-1">
-                {encs.length} encounters · {tmsHere.length} TMs · {itemsHere.length} items · {tutorsHere.length} tutors
+                {encs.length} {encs.length === 1 ? 'encounter' : 'encounters'} · {tmsHere.length} {tmsHere.length === 1 ? 'TM' : 'TMs'} · {itemsHere.length} {itemsHere.length === 1 ? 'item' : 'items'} · {tutorsHere.length} {tutorsHere.length === 1 ? 'tutor' : 'tutors'}
               </p>
             </div>
 

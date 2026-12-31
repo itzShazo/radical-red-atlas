@@ -11,6 +11,7 @@ import base64
 import datetime
 import json
 import re
+import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -973,7 +974,19 @@ def parse_locations(species_lookup: dict[str, int]) -> tuple[list[dict[str, Any]
                             "notes": note_lbl,
                         })
 
-    # 6. Statics & Special Pokemon (clean canonical location)
+    # 6. Statics & Special Pokemon (clean canonical location; skip redundant pure-raid duplicates)
+    def _norm_loc_key(s: str) -> str:
+        s_ascii = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode("ascii")
+        return re.sub(r"\s+", " ", s_ascii.lower()).strip()
+
+    raid_locs_by_mon: dict[str, set[str]] = {}
+    for enc in encounters:
+        if enc.get("method") == "Raid Den":
+            mk = str(enc.get("pokemon") or "").lower().strip()
+            lk = _norm_loc_key(str(enc.get("location") or ""))
+            if mk and lk:
+                raid_locs_by_mon.setdefault(mk, set()).add(lk)
+
     ws = wb["Statics & Special Pokemon"]
     for row in ws.iter_rows(min_row=5, values_only=True):
         mon = clean_str(row[3] if len(row) > 3 else None) or clean_str(row[2] if len(row) > 2 else None)
@@ -984,9 +997,17 @@ def parse_locations(species_lookup: dict[str, int]) -> tuple[list[dict[str, Any]
         loc_part = raw_loc
         if " - " in raw_loc:
             loc_part = raw_loc.split(" - ", 1)[1]
-        loc_clean = re.split(r"[.,;(]", loc_part)[0].strip()
+        loc_clean = re.split(r"(?<!Mt)(?<!Co)(?<!St)(?<!Mr)[.,;(]", loc_part)[0].strip().rstrip(".")
         if is_form_change and not any(k in loc_clean.lower() for k in ("route", "city", "town", "cave", "island", "forest", "tower", "lab", "mansion", "dojo", "safari", "mt.")):
             loc_clean = "Evolution / Form Change"
+
+        raw_low = raw_loc.lower()
+        if "raid" in raw_low and " or " not in raw_low:
+            mon_raids = raid_locs_by_mon.get(mon.lower().strip(), set())
+            loc_key = _norm_loc_key(loc_clean)
+            if any(loc_key == rl or loc_key.startswith(rl + " ") for rl in mon_raids):
+                continue
+
         encounters.append({
             "location": loc_clean[:60] if loc_clean else "Special Encounter",
             "method": "Static / Special",

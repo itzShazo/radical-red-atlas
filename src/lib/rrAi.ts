@@ -853,7 +853,10 @@ export function analyzeMatchup(
   }
   if (validBench.length > 0 && playerThreatensKOFirst && (bossMon.curHpPct ?? 100) > 20) {
     const safeSwitch = validBench.find((s) => !s.getsOHKOd && (s.resistsAll || s.outspeeds));
-    if (safeSwitch) hsReasons.push(`About to die (>20% HP) → ${safeSwitch.mon.speciesName} checks you`);
+    if (safeSwitch) {
+      const reason = safeSwitch.resistsAll ? 'resists all' : 'survives & outspeeds/ties';
+      hsReasons.push(`Predicted OHKO before moving (HP >20% worth saving) → ${safeSwitch.mon.speciesName} ${reason}`);
+    }
   }
   if (validBench.length > 0 && allBossMovesBad) {
     hsReasons.push('Only bad moves left (immune or <15% dmg)');
