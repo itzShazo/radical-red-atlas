@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, Check, CheckCircle2, ChevronDown, Copy, MapPin, Moon, Search, Star, Sun } from 'lucide-react';
 import { useAtlas, type EncounterStatus } from '../context/AtlasContext';
 import { getCrossRefs } from '../lib/data';
-import { cn, compareLocations, matchesLocation, normalizeText, slugRoute, unslugRoute } from '../lib/utils';
+import { cn, compareLocations, isPostgameLocation, isSpecialMiscLocation, matchesLocation, normalizeText, slugRoute, unslugRoute } from '../lib/utils';
 import { ItemSprite, PokemonSprite } from '../components/ui';
 
 type LocTab = 'areas' | 'raids' | 'special' | 'mystery' | 'unobtainables';
@@ -124,6 +124,7 @@ export const LocationsPage: React.FC = () => {
                     }
                     className="px-2 py-1 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs capitalize"
                   >
+                    <option value="party">Party</option>
                     <option value="caught">Caught</option>
                     <option value="alive">Alive</option>
                     <option value="boxed">Boxed</option>
@@ -349,6 +350,7 @@ export const LocationsPage: React.FC = () => {
     if (st === 'dead') return 'bg-red-500/15 text-red-600 dark:text-red-400 border-red-500/30';
     if (st === 'missed') return 'bg-slate-500/15 text-slate-600 dark:text-slate-300 border-slate-500/30';
     if (st === 'boxed') return 'bg-sky-500/15 text-sky-600 dark:text-sky-300 border-sky-500/30';
+    if (st === 'party') return 'bg-[var(--accent-soft)] text-[var(--accent)] border-[var(--accent)]/40';
     return 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30';
   };
 
@@ -367,12 +369,63 @@ export const LocationsPage: React.FC = () => {
     (e) => e.method === 'Mystery Gift' && (!q || normalizeText(e.pokemon).includes(q) || normalizeText(e.code || '').includes(q)),
   );
 
+  const renderAreaCard = (loc: (typeof filteredAreas)[number]) => {
+    const log = tracker.encounters[loc.name];
+    const postgame = isPostgameLocation(loc.name);
+    return (
+      <Link
+        key={loc.name}
+        to={`/locations/${slugRoute(loc.name)}`}
+        className={cn(
+          'surface rounded-xl p-4 hover:border-[var(--border-strong)] hover:-translate-y-0.5 transition space-y-2',
+          log && 'border-emerald-500/40',
+        )}
+      >
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <h2 className="font-bold text-sm text-[var(--text-primary)]">{loc.name}</h2>
+            {postgame && (
+              <span className="inline-block mt-0.5 text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-purple-500/15 text-purple-600 dark:text-purple-300 border border-purple-500/30">
+                Postgame
+              </span>
+            )}
+          </div>
+          {log ? (
+            <span className={cn('inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded border shrink-0', statusBadgeStyle(log.status))}>
+              <CheckCircle2 className="w-3 h-3" /> {log.pokemon}
+            </span>
+          ) : (
+            <span className="font-mono-num text-[11px] font-semibold text-[var(--text-muted)] shrink-0">
+              {loc.encounters.length}
+            </span>
+          )}
+        </div>
+        <div className="flex flex-wrap gap-1">
+          {loc.methods.slice(0, 4).map((m) => (
+            <span key={m} className="px-1.5 py-0.5 rounded text-[10px] bg-[var(--bg-surface-2)] text-[var(--text-secondary)] border border-[var(--border-subtle)]">
+              {m}
+            </span>
+          ))}
+        </div>
+        {(loc.tmCount > 0 || loc.itemCount > 0 || loc.tutorCount > 0) && (
+          <div className="text-[11px] text-[var(--text-muted)]">
+            {[
+              loc.tmCount > 0 ? `${loc.tmCount} TM${loc.tmCount === 1 ? '' : 's'}` : null,
+              loc.itemCount > 0 ? `${loc.itemCount} item${loc.itemCount === 1 ? '' : 's'}` : null,
+              loc.tutorCount > 0 ? `${loc.tutorCount} tutor${loc.tutorCount === 1 ? '' : 's'}` : null,
+            ].filter(Boolean).join(' · ')}
+          </div>
+        )}
+      </Link>
+    );
+  };
+
   return (
     <div className="space-y-5">
       <div>
         <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">Locations &amp; Raid Dens</h1>
         <p className="text-sm text-[var(--text-secondary)]">
-          Browse every route, cave, fishing spot, Safari Zone, Raid Den, static encounter, trade, gift, and Mystery Gift.
+          Ordered by game progression (Main Story → Postgame Only → Special &amp; Form Changes), with Day/Night encounters, Raid Dens, trades, gifts &amp; Mystery Gifts.
         </p>
       </div>
 
@@ -415,50 +468,54 @@ export const LocationsPage: React.FC = () => {
       {tab === 'areas' && (
         filteredAreas.length === 0 ? (
           <div className="surface rounded-xl py-12 text-center text-sm text-[var(--text-muted)]">No matching areas found.</div>
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {filteredAreas.map((loc) => {
-              const log = tracker.encounters[loc.name];
-              return (
-                <Link
-                  key={loc.name}
-                  to={`/locations/${slugRoute(loc.name)}`}
-                  className={cn(
-                    'surface rounded-xl p-4 hover:border-[var(--border-strong)] hover:-translate-y-0.5 transition space-y-2',
-                    log && 'border-emerald-500/40',
-                  )}
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <h2 className="font-bold text-sm text-[var(--text-primary)]">{loc.name}</h2>
-                    {log ? (
-                      <span className={cn('inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded border shrink-0', statusBadgeStyle(log.status))}>
-                        <CheckCircle2 className="w-3 h-3" /> {log.pokemon}
-                      </span>
-                    ) : (
-                      <span className="font-mono-num text-[11px] font-semibold text-[var(--text-muted)] shrink-0">
-                        {loc.encounters.length}
-                      </span>
-                    )}
+        ) : (() => {
+          const mainAreas = filteredAreas.filter((l) => !isPostgameLocation(l.name) && !isSpecialMiscLocation(l.name));
+          const postgameAreas = filteredAreas.filter((l) => isPostgameLocation(l.name));
+          const miscAreas = filteredAreas.filter((l) => isSpecialMiscLocation(l.name));
+          return (
+            <div className="space-y-6">
+              {mainAreas.length > 0 && (
+                <section className="space-y-3">
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-xs font-extrabold uppercase tracking-widest text-[var(--text-secondary)]">
+                      Main Story ({mainAreas.length})
+                    </h2>
+                    <span className="flex-1 h-px bg-[var(--border-subtle)]" />
                   </div>
-                  <div className="flex flex-wrap gap-1">
-                    {loc.methods.slice(0, 4).map((m) => (
-                      <span key={m} className="px-1.5 py-0.5 rounded text-[10px] bg-[var(--bg-surface-2)] text-[var(--text-secondary)] border border-[var(--border-subtle)]">
-                        {m}
-                      </span>
-                    ))}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                    {mainAreas.map(renderAreaCard)}
                   </div>
-                  {(loc.tmCount > 0 || loc.itemCount > 0 || loc.tutorCount > 0) && (
-                    <div className="text-[11px] text-[var(--text-muted)]">
-                      {loc.tmCount > 0 && `${loc.tmCount} TM · `}
-                      {loc.itemCount > 0 && `${loc.itemCount} items · `}
-                      {loc.tutorCount > 0 && `${loc.tutorCount} tutors`}
-                    </div>
-                  )}
-                </Link>
-              );
-            })}
-          </div>
-        )
+                </section>
+              )}
+              {postgameAreas.length > 0 && (
+                <section className="space-y-3">
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-xs font-extrabold uppercase tracking-widest text-purple-600 dark:text-purple-400">
+                      Postgame Only — Sevii Islands &amp; Secret Areas ({postgameAreas.length})
+                    </h2>
+                    <span className="flex-1 h-px bg-purple-500/30" />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                    {postgameAreas.map(renderAreaCard)}
+                  </div>
+                </section>
+              )}
+              {miscAreas.length > 0 && (
+                <section className="space-y-3">
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-xs font-extrabold uppercase tracking-widest text-[var(--text-muted)]">
+                      Special &amp; Form Changes ({miscAreas.length})
+                    </h2>
+                    <span className="flex-1 h-px bg-[var(--border-subtle)]" />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                    {miscAreas.map(renderAreaCard)}
+                  </div>
+                </section>
+              )}
+            </div>
+          );
+        })()
       )}
 
       {tab === 'raids' && (() => {

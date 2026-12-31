@@ -289,20 +289,37 @@ export const CalcPage: React.FC = () => {
   };
 
   const handlePullFromTracker = () => {
-    const entries = Object.values(tracker.encounters).filter(
-      (e) => e.status === 'alive' || e.status === 'caught' || (includeBoxed && e.status === 'boxed'),
-    );
+    const entries = Object.values(tracker.encounters)
+      .filter(
+        (e) =>
+          e.status === 'party' ||
+          e.status === 'alive' ||
+          e.status === 'caught' ||
+          (includeBoxed && e.status === 'boxed'),
+      )
+      .sort((a, b) => (a.status === 'party' ? 0 : 1) - (b.status === 'party' ? 0 : 1));
     if (entries.length === 0) {
       setPasteMsg('No eligible encounters in your Run Tracker yet.');
       return;
     }
-    const level = selectedBoss.levelCap || 50;
-    const imported = entries.map((e) =>
-      createCalcMonFromSpecies(e.speciesId, e.pokemon, level, data, {
+    const fallbackLv = selectedBoss.levelCap || 50;
+    const imported = entries.map((e) => {
+      const base = createCalcMonFromSpecies(e.speciesId, e.pokemon, e.level ?? fallbackLv, data, {
         nickname: e.nickname,
         source: 'tracker',
-      }),
-    );
+      });
+      return {
+        ...base,
+        level: e.level ?? base.level,
+        nature: e.nature || base.nature,
+        ability: e.ability || base.ability,
+        item: e.item ?? base.item,
+        gender: e.gender ?? base.gender,
+        moves: e.moves && e.moves.some(Boolean) ? e.moves : base.moves,
+        ivs: e.ivs ? { ...e.ivs } : base.ivs,
+        evs: e.evs ? { ...e.evs } : base.evs,
+      };
+    });
     const baseList = pasteMode === 'append' ? (tracker.calcTeam.length > 0 ? [...tracker.calcTeam] : [...effectiveTeam]) : [];
     const next = [...baseList, ...imported];
     setCalcTeam(next);
@@ -1458,7 +1475,7 @@ export const CalcPage: React.FC = () => {
             {/* Run Tracker quick pull */}
             <div className="surface-2 rounded-xl p-3 flex items-center justify-between gap-2 flex-wrap">
               <div className="space-y-0.5">
-                <div className="font-bold text-xs text-[var(--text-primary)]">Pull from Run Tracker</div>
+                <div className="font-bold text-xs text-[var(--text-primary)]">Pull from Run Tracker (Party / Active + edited stats)</div>
                 <label className="inline-flex items-center gap-1.5 text-[11px] text-[var(--text-secondary)] cursor-pointer">
                   <input type="checkbox" checked={includeBoxed} onChange={(e) => setIncludeBoxed(e.target.checked)} />
                   Include boxed Pokémon

@@ -1,12 +1,112 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { CheckCircle2, Download, Plus, RotateCcw, Search, Trash2, Upload } from 'lucide-react';
-import { useAtlas, type EncounterStatus } from '../context/AtlasContext';
+import {
+  ArrowRight,
+  Box,
+  Calculator,
+  CheckCircle2,
+  ChevronDown,
+  Download,
+  MapPin,
+  Plus,
+  RotateCcw,
+  Search,
+  Shuffle,
+  Skull,
+  Sparkles,
+  Trash2,
+  Upload,
+  Users,
+  X,
+} from 'lucide-react';
+import { useAtlas, type EncounterStatus, type RouteEncounterLog } from '../context/AtlasContext';
+import type { CalcStats, SpeciesEntry } from '../types';
 import { getCrossRefs } from '../lib/data';
-import { cn, compareLocations, getLevelCapForMode, normalizeText, slugRoute } from '../lib/utils';
-import { ItemSprite, ModePill, PokemonSprite } from '../components/ui';
+import {
+  cn,
+  compareLocations,
+  getLevelCapForMode,
+  isPostgameLocation,
+  isSpecialMiscLocation,
+  normalizeText,
+  slugRoute,
+} from '../lib/utils';
+import { DEFAULT_EVS, DEFAULT_IVS, NATURES } from '../lib/pokepaste';
+import { ItemSprite, ModePill, PokemonSprite, TypeBadge } from '../components/ui';
+
+const NATURE_MODS: Record<string, { plus?: keyof CalcStats; minus?: keyof CalcStats }> = {
+  Lonely: { plus: 'atk', minus: 'def' }, Brave: { plus: 'atk', minus: 'spe' },
+  Adamant: { plus: 'atk', minus: 'spa' }, Naughty: { plus: 'atk', minus: 'spd' },
+  Bold: { plus: 'def', minus: 'atk' }, Relaxed: { plus: 'def', minus: 'spe' },
+  Impish: { plus: 'def', minus: 'spa' }, Lax: { plus: 'def', minus: 'spd' },
+  Timid: { plus: 'spe', minus: 'atk' }, Hasty: { plus: 'spe', minus: 'def' },
+  Jolly: { plus: 'spe', minus: 'spa' }, Naive: { plus: 'spe', minus: 'spd' },
+  Modest: { plus: 'spa', minus: 'atk' }, Mild: { plus: 'spa', minus: 'def' },
+  Quiet: { plus: 'spa', minus: 'spe' }, Rash: { plus: 'spa', minus: 'spd' },
+  Calm: { plus: 'spd', minus: 'atk' }, Gentle: { plus: 'spd', minus: 'def' },
+  Sassy: { plus: 'spd', minus: 'spe' }, Careful: { plus: 'spd', minus: 'spa' },
+};
+
+function computeLocalStats(sp: SpeciesEntry, level: number, nature: string, ivs: CalcStats, evs: CalcStats): CalcStats {
+  // pokedex stats order is [HP, Atk, Def, Spe, SpA, SpD]
+  const bs: CalcStats = { hp: sp.stats[0], atk: sp.stats[1], def: sp.stats[2], spe: sp.stats[3], spa: sp.stats[4], spd: sp.stats[5] };
+  const mod = NATURE_MODS[nature] || {};
+  const calc = (k: keyof CalcStats) => {
+    if (k === 'hp') {
+      if (bs.hp === 1) return 1; // Shedinja
+      return Math.floor(((2 * bs.hp + ivs.hp + Math.floor(evs.hp / 4)) * level) / 100) + level + 10;
+    }
+    const base = Math.floor(((2 * bs[k] + ivs[k] + Math.floor(evs[k] / 4)) * level) / 100) + 5;
+    const mult = mod.plus === k ? 1.1 : mod.minus === k ? 0.9 : 1;
+    return Math.floor(base * mult);
+  };
+  return { hp: calc('hp'), atk: calc('atk'), def: calc('def'), spa: calc('spa'), spd: calc('spd'), spe: calc('spe') };
+}
 
 type TrackerTab = 'caps' | 'bosses' | 'encounters' | 'tms' | 'megas';
+type EncounterBucket = 'all' | 'party' | 'boxed' | 'dead' | 'missed';
+
+const STAT_KEYS: { key: keyof CalcStats; label: string }[] = [
+  { key: 'hp', label: 'HP' },
+  { key: 'atk', label: 'Atk' },
+  { key: 'def', label: 'Def' },
+  { key: 'spa', label: 'SpA' },
+  { key: 'spd', label: 'SpD' },
+  { key: 'spe', label: 'Spe' },
+];
+
+function getBucket(status: EncounterStatus): Exclude<EncounterBucket, 'all'> {
+  if (status === 'party' || status === 'alive' || status === 'caught') return 'party';
+  if (status === 'boxed') return 'boxed';
+  if (status === 'dead') return 'dead';
+  return 'missed';
+}
+
+function normalizeStatusDisplay(status: EncounterStatus): string {
+  if (status === 'party') return 'Party';
+  if (status === 'alive' || status === 'caught') return 'Party / Alive';
+  if (status === 'boxed') return 'Box';
+  if (status === 'dead') return 'Dead';
+  return 'Missed';
+}
+
+const STATUS_BADGE_CLS: Record<EncounterStatus, string> = {
+  party: 'bg-[var(--accent-soft)] text-[var(--accent)] border-[var(--accent)]/40',
+  caught: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30',
+  alive: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30',
+  boxed: 'bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/30',
+  dead: 'bg-red-500/15 text-red-600 dark:text-red-400 border-red-500/30',
+  missed: 'bg-slate-500/15 text-slate-600 dark:text-slate-300 border-slate-500/30',
+};
+
+const STATUS_DOT_CLS: Record<EncounterStatus, string> = {
+  party: 'bg-[var(--accent)]',
+  caught: 'bg-emerald-500',
+  alive: 'bg-emerald-500',
+  boxed: 'bg-sky-500',
+  dead: 'bg-red-500',
+  missed: 'bg-slate-400',
+};
 
 export const TrackerPage: React.FC = () => {
   const {
@@ -23,19 +123,104 @@ export const TrackerPage: React.FC = () => {
     resetTracker,
   } = useAtlas();
   const fileRef = useRef<HTMLInputElement>(null);
+  const locMenuRef = useRef<HTMLDivElement>(null);
+  const monMenuRef = useRef<HTMLDivElement>(null);
+  const starterMenuRef = useRef<HTMLDivElement>(null);
+
   const [tab, setTab] = useState<TrackerTab>('caps');
   const [search, setSearch] = useState('');
   const [filterMode, setFilterMode] = useState<'all' | 'done' | 'todo'>('all');
   const [msg, setMsg] = useState<{ text: string; kind: 'success' | 'error' } | null>(null);
 
-  // Manual encounter logger state
+  // Encounters bucket filter + expanded inline editor
+  const [encBucket, setEncBucket] = useState<EncounterBucket>('all');
+  const [expandedLoc, setExpandedLoc] = useState<string | null>(null);
+
+  // Starter dropdown state
+  const [starterOpen, setStarterOpen] = useState(false);
+  const [starterQuery, setStarterQuery] = useState('');
+
+  // Encounter logger custom dropdown state
   const [newLoc, setNewLoc] = useState('');
+  const [locOpen, setLocOpen] = useState(false);
+  const [locQuery, setLocQuery] = useState('');
   const [newMon, setNewMon] = useState('');
+  const [monOpen, setMonOpen] = useState(false);
+  const [monQuery, setMonQuery] = useState('');
+  const [randomizerMode, setRandomizerMode] = useState(false);
   const [newNick, setNewNick] = useState('');
-  const [newStatus, setNewStatus] = useState<EncounterStatus>('caught');
+  const [newStatus, setNewStatus] = useState<EncounterStatus>('party');
   const [newShiny, setNewShiny] = useState(false);
 
   const refs = useMemo(() => (data ? getCrossRefs(data) : null), [data]);
+
+  // Close custom dropdowns on outside click
+  useEffect(() => {
+    const onClick = (e: MouseEvent) => {
+      if (locMenuRef.current && !locMenuRef.current.contains(e.target as Node)) setLocOpen(false);
+      if (monMenuRef.current && !monMenuRef.current.contains(e.target as Node)) setMonOpen(false);
+      if (starterMenuRef.current && !starterMenuRef.current.contains(e.target as Node)) setStarterOpen(false);
+    };
+    document.addEventListener('mousedown', onClick);
+    return () => document.removeEventListener('mousedown', onClick);
+  }, []);
+
+  // Build sorted locations list grouped Main Game / Postgame / Special
+  const mainLocations = useMemo(
+    () => (refs ? refs.locationsList.filter((l) => !isPostgameLocation(l.name) && !isSpecialMiscLocation(l.name)) : []),
+    [refs],
+  );
+  const postgameLocations = useMemo(
+    () => (refs ? refs.locationsList.filter((l) => isPostgameLocation(l.name)) : []),
+    [refs],
+  );
+  const miscLocations = useMemo(
+    () => (refs ? refs.locationsList.filter((l) => isSpecialMiscLocation(l.name)) : []),
+    [refs],
+  );
+
+  // Find next unlogged encounter location in game-path order
+  const nextUnloggedLoc = useMemo(() => {
+    if (!refs) return '';
+    const candidate = mainLocations.find((l) => !tracker.encounters[l.name])
+      || postgameLocations.find((l) => !tracker.encounters[l.name])
+      || refs.locationsList[0];
+    return candidate?.name || '';
+  }, [refs, mainLocations, postgameLocations, tracker.encounters]);
+
+  // Auto-select next unlogged location when opening Encounters tab if none chosen
+  useEffect(() => {
+    if (tab === 'encounters' && !newLoc && nextUnloggedLoc) {
+      setNewLoc(nextUnloggedLoc);
+    }
+  }, [tab, newLoc, nextUnloggedLoc]);
+
+  // Encounters available specifically at the chosen location
+  const routeEncounters = useMemo(() => {
+    if (!data || !newLoc) return [];
+    const raw = data.locations.filter((e) => e.location === newLoc);
+    const byMon = new Map<string, { pokemon: string; speciesId?: number; methods: string[]; times: string[]; levels: string[]; rarities: string[] }>();
+    for (const enc of raw) {
+      const key = enc.pokemon.toLowerCase();
+      const existing = byMon.get(key);
+      if (!existing) {
+        byMon.set(key, {
+          pokemon: enc.pokemon,
+          speciesId: enc.speciesId,
+          methods: [enc.method],
+          times: enc.time && enc.time !== 'All' ? [enc.time] : [],
+          levels: enc.level ? [enc.level] : [],
+          rarities: enc.rarity ? [enc.rarity] : [],
+        });
+      } else {
+        if (!existing.methods.includes(enc.method)) existing.methods.push(enc.method);
+        if (enc.time && enc.time !== 'All' && !existing.times.includes(enc.time)) existing.times.push(enc.time);
+        if (enc.level && !existing.levels.includes(enc.level)) existing.levels.push(enc.level);
+        if (enc.rarity && !existing.rarities.includes(enc.rarity)) existing.rarities.push(enc.rarity);
+      }
+    }
+    return Array.from(byMon.values());
+  }, [data, newLoc]);
 
   if (!data || !refs) return null;
 
@@ -47,14 +232,82 @@ export const TrackerPage: React.FC = () => {
   const totalMegas = data.itemsGuide.megaStones.length;
 
   const encounterEntries = Object.entries(tracker.encounters).sort(([a], [b]) => compareLocations(a, b));
-  const deadCount = encounterEntries.filter(([, e]) => e.status === 'dead').length;
-  const boxedCount = encounterEntries.filter(([, e]) => e.status === 'boxed').length;
-  const activeCount = encounterEntries.filter(([, e]) => e.status === 'caught' || e.status === 'alive').length;
+  const partyEntries = encounterEntries.filter(([, e]) => getBucket(e.status) === 'party');
+  const boxedEntries = encounterEntries.filter(([, e]) => getBucket(e.status) === 'boxed');
+  const deadEntries = encounterEntries.filter(([, e]) => getBucket(e.status) === 'dead');
+  const missedEntries = encounterEntries.filter(([, e]) => getBucket(e.status) === 'missed');
+  const visibleEncounters =
+    encBucket === 'party'
+      ? partyEntries
+      : encBucket === 'boxed'
+        ? boxedEntries
+        : encBucket === 'dead'
+          ? deadEntries
+          : encBucket === 'missed'
+            ? missedEntries
+            : encounterEntries;
+
   const q = normalizeText(search);
 
   const showMsg = (text: string, kind: 'success' | 'error') => {
     setMsg({ text, kind });
     window.setTimeout(() => setMsg(null), 2600);
+  };
+
+  const matchSpecies = (name: string): SpeciesEntry | undefined => {
+    const n = normalizeText(name);
+    if (!n) return undefined;
+    return data.species.find(
+      (s) =>
+        normalizeText(s.displayName) === n ||
+        normalizeText(s.key) === n ||
+        normalizeText(s.name) === n,
+    );
+  };
+
+  // Pick starter -> saves starter metadata AND auto-logs in Pallet Town with isStarter tag!
+  const handleSelectStarter = (speciesName: string) => {
+    const trimmed = speciesName.trim();
+    setRunMeta({ starter: trimmed });
+    if (!trimmed) return;
+    const sp = matchSpecies(trimmed);
+    const defaultAbility = sp && sp.abilities.length > 0 ? data.abilitiesById[sp.abilities[0].id]?.name : undefined;
+    const prevPallet = tracker.encounters['Pallet Town'];
+    setEncounterLog('Pallet Town', {
+      ...(prevPallet?.isStarter ? prevPallet : {}),
+      pokemon: sp ? sp.displayName : trimmed,
+      speciesId: sp?.id,
+      nickname: prevPallet?.isStarter ? prevPallet.nickname : undefined,
+      status: prevPallet?.isStarter ? prevPallet.status : 'party',
+      isStarter: true,
+      level: prevPallet?.isStarter ? prevPallet.level ?? 5 : 5,
+      nature: prevPallet?.isStarter ? prevPallet.nature ?? 'Serious' : 'Serious',
+      ability: prevPallet?.isStarter ? prevPallet.ability ?? defaultAbility : defaultAbility,
+      ivs: prevPallet?.isStarter ? prevPallet.ivs ?? { ...DEFAULT_IVS } : { ...DEFAULT_IVS },
+      evs: prevPallet?.isStarter ? prevPallet.evs ?? { ...DEFAULT_EVS } : { ...DEFAULT_EVS },
+    });
+    setStarterOpen(false);
+    setStarterQuery('');
+    showMsg(`Starter set to ${sp ? sp.displayName : trimmed} — added to Pallet Town in Encounters!`, 'success');
+  };
+
+  const handleJumpNextUnlogged = () => {
+    const all = [...mainLocations, ...postgameLocations, ...miscLocations];
+    if (!all.length) return;
+    const curIdx = all.findIndex((l) => l.name === newLoc);
+    // Search forward from current location first, then wrap
+    const forward = all.slice(curIdx + 1).find((l) => !tracker.encounters[l.name]);
+    const wrapped = all.find((l) => !tracker.encounters[l.name]);
+    const target = forward || wrapped;
+    if (target) {
+      setNewLoc(target.name);
+      setNewMon('');
+      setMonQuery('');
+      setLocOpen(false);
+      showMsg(`Jumped to ${target.name}`, 'success');
+    } else {
+      showMsg('Every location is already logged!', 'success');
+    }
   };
 
   const exportJson = () => {
@@ -83,29 +336,37 @@ export const TrackerPage: React.FC = () => {
     const loc = newLoc.trim();
     const mon = newMon.trim();
     if (!loc || !mon) return;
-    const matchSp = data.species.find(
-      (s) => normalizeText(s.displayName) === normalizeText(mon) || normalizeText(s.key) === normalizeText(mon) || normalizeText(s.name) === normalizeText(mon),
+    const matchSp = matchSpecies(mon);
+    const defaultAbility =
+      matchSp && matchSp.abilities.length > 0 ? data.abilitiesById[matchSp.abilities[0].id]?.name : undefined;
+    const encLevelMatch = data.locations.find(
+      (x) => x.location === loc && normalizeText(x.pokemon) === normalizeText(mon) && x.level,
     );
+    const parsedLv = encLevelMatch?.level ? parseInt(encLevelMatch.level.split('-')[0], 10) : undefined;
+
     setEncounterLog(loc, {
       pokemon: matchSp ? matchSp.displayName : mon,
       speciesId: matchSp?.id,
       nickname: newNick.trim() || undefined,
       status: newStatus,
       shiny: newShiny || undefined,
+      level: parsedLv && Number.isFinite(parsedLv) ? parsedLv : undefined,
+      nature: 'Serious',
+      ability: defaultAbility,
+      ivs: { ...DEFAULT_IVS },
+      evs: { ...DEFAULT_EVS },
     });
-    setNewLoc('');
+
+    // Advance cleanly to next unlogged location!
+    const all = [...mainLocations, ...postgameLocations];
+    const curIdx = all.findIndex((l) => l.name === loc);
+    const next = all.slice(curIdx + 1).find((l) => !tracker.encounters[l.name] && l.name !== loc);
     setNewMon('');
+    setMonQuery('');
     setNewNick('');
     setNewShiny(false);
-    showMsg(`Logged ${matchSp ? matchSp.displayName : mon} at ${loc}`, 'success');
-  };
-
-  const statusColors: Record<EncounterStatus, string> = {
-    caught: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30',
-    alive: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30',
-    boxed: 'bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/30',
-    dead: 'bg-red-500/15 text-red-600 dark:text-red-400 border-red-500/30',
-    missed: 'bg-slate-500/15 text-slate-600 dark:text-slate-300 border-slate-500/30',
+    if (next) setNewLoc(next.name);
+    showMsg(`Logged ${matchSp ? matchSp.displayName : mon} at ${loc}${next ? ` → next: ${next.name}` : ''}`, 'success');
   };
 
   const summaryCards: { id: TrackerTab; label: string; val: string; pct: number; color: string }[] = [
@@ -119,6 +380,368 @@ export const TrackerPage: React.FC = () => {
     setTab(next);
     setSearch('');
     setFilterMode('all');
+  };
+
+  const starterSpecies = tracker.starter ? matchSpecies(tracker.starter) : undefined;
+  const starterChoices = data.species.filter((s) => {
+    if (s.isMega) return false;
+    const sq = normalizeText(starterQuery);
+    if (!sq) return true;
+    return normalizeText(s.displayName).includes(sq) || normalizeText(s.key).includes(sq);
+  }).slice(0, 60);
+
+  const lq = normalizeText(locQuery);
+  const filterLocs = (list: typeof mainLocations) =>
+    !lq ? list : list.filter((l) => normalizeText(l.name).includes(lq));
+
+  const mq = normalizeText(monQuery);
+  const filteredRouteMons = !mq
+    ? routeEncounters
+    : routeEncounters.filter((e) => normalizeText(e.pokemon).includes(mq) || e.methods.some((m) => normalizeText(m).includes(mq)));
+  const filteredAllMons = data.species
+    .filter((s) => !s.isMega && (!mq || normalizeText(s.displayName).includes(mq) || normalizeText(s.key).includes(mq)))
+    .slice(0, 80);
+
+  const renderLocOption = (l: typeof mainLocations[number], isPost = false) => {
+    const logged = tracker.encounters[l.name];
+    const selected = l.name === newLoc;
+    return (
+      <button
+        key={l.name}
+        type="button"
+        onClick={() => {
+          setNewLoc(l.name);
+          setNewMon('');
+          setMonQuery('');
+          setLocOpen(false);
+          setLocQuery('');
+        }}
+        className={cn(
+          'w-full px-3 py-2 flex items-center justify-between gap-2 text-left text-xs transition cursor-pointer',
+          selected
+            ? 'bg-[var(--accent-soft)] text-[var(--accent)] font-bold'
+            : 'hover:bg-[var(--bg-surface-2)] text-[var(--text-primary)]',
+        )}
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          <span className={cn('w-2 h-2 rounded-full shrink-0', logged ? STATUS_DOT_CLS[logged.status] : 'bg-slate-400/35')} />
+          <span className="truncate font-medium">{l.name}</span>
+          {isPost && (
+            <span className="text-[9px] font-bold uppercase px-1 py-0.5 rounded bg-purple-500/15 text-purple-600 dark:text-purple-300 shrink-0">
+              Post
+            </span>
+          )}
+        </div>
+        <span className="shrink-0 text-[10px] font-mono-num text-[var(--text-muted)]">
+          {logged ? (
+            <span className="font-semibold text-[var(--text-secondary)]">{logged.pokemon}</span>
+          ) : (
+            `${l.encounters.length}`
+          )}
+        </span>
+      </button>
+    );
+  };
+
+  const renderEncounterCard = (loc: string, log: RouteEncounterLog) => {
+    const sp = log.speciesId != null ? data.speciesById[log.speciesId] : matchSpecies(log.pokemon);
+    const isExp = expandedLoc === loc;
+    const moves = log.moves ?? ['', '', '', ''];
+    const ivs = log.ivs ?? { ...DEFAULT_IVS };
+    const evs = log.evs ?? { ...DEFAULT_EVS };
+    const lv = log.level ?? 50;
+    const nature = log.nature ?? 'Serious';
+    const computedStats = sp ? computeLocalStats(sp, lv, nature, ivs, evs) : null;
+    const speciesAbilityNames = sp
+      ? sp.abilities.map((a) => data.abilitiesById[a.id]?.name).filter((x): x is string => Boolean(x))
+      : [];
+
+    const patchLog = (patch: Partial<RouteEncounterLog>) => {
+      setEncounterLog(loc, { ...log, ...patch });
+    };
+
+    const setMoveAt = (idx: number, val: string) => {
+      const next = [...moves];
+      while (next.length < 4) next.push('');
+      next[idx] = val;
+      patchLog({ moves: next.slice(0, 4) });
+    };
+
+    const updateStat = (kind: 'ivs' | 'evs', k: keyof CalcStats, rawVal: string) => {
+      const max = kind === 'ivs' ? 31 : 252;
+      const num = Math.max(0, Math.min(max, Number(rawVal) || 0));
+      const base = kind === 'ivs' ? { ...ivs } : { ...evs };
+      base[k] = num;
+      patchLog({ [kind]: base });
+    };
+
+    return (
+      <div
+        key={loc}
+        className={cn(
+          'rounded-xl border transition overflow-hidden',
+          log.status === 'dead'
+            ? 'border-red-500/30 bg-red-500/[0.03]'
+            : log.status === 'party' || log.status === 'alive' || log.status === 'caught'
+              ? 'border-[var(--border-subtle)] bg-[var(--bg-surface-2)]'
+              : 'border-[var(--border-subtle)] bg-[var(--bg-surface)]',
+        )}
+      >
+        <div className="p-3 flex flex-wrap items-center justify-between gap-3">
+          {/* Left: Sprite + Species + Tags + Location */}
+          <div className="flex items-center gap-3 min-w-0 flex-1">
+            <div className="p-1 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] shrink-0">
+              <PokemonSprite species={sp} alt={log.pokemon} size={42} />
+            </div>
+            <div className="min-w-0 space-y-0.5">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {sp ? (
+                  <Link to={`/pokedex/${sp.id}`} className="font-bold text-sm text-[var(--text-primary)] hover:text-[var(--accent)]">
+                    {log.pokemon}
+                  </Link>
+                ) : (
+                  <span className="font-bold text-sm text-[var(--text-primary)]">{log.pokemon}</span>
+                )}
+                {log.shiny && <span className="text-amber-500 text-xs font-bold" title="Shiny">★</span>}
+                {log.isStarter && (
+                  <span className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/35">
+                    Starter
+                  </span>
+                )}
+                {log.level != null && (
+                  <span className="font-mono-num text-[11px] font-bold text-[var(--text-muted)]">Lv.{log.level}</span>
+                )}
+              </div>
+              <div className="flex items-center gap-2 text-[11px] text-[var(--text-muted)] flex-wrap">
+                <Link to={`/locations/${slugRoute(loc)}`} className="text-[var(--accent)] font-semibold hover:underline inline-flex items-center gap-0.5">
+                  <MapPin className="w-3 h-3" /> {loc}
+                </Link>
+                {log.ability && <span>· {log.ability}</span>}
+                {log.nature && log.nature !== 'Serious' && <span>· {log.nature}</span>}
+                {log.item && (
+                  <span className="inline-flex items-center gap-1">
+                    · <ItemSprite name={log.item} size={13} /> {log.item}
+                  </span>
+                )}
+              </div>
+              {sp && (
+                <div className="flex gap-1 flex-wrap pt-0.5">
+                  {sp.types.map((tid) => (
+                    <TypeBadge key={tid} type={data.typesById[tid]} size="xs" />
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Right: Nickname + Status Switcher + Edit Stats + Delete */}
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <input
+              value={log.nickname || ''}
+              onChange={(e) => patchLog({ nickname: e.target.value })}
+              placeholder="Nickname..."
+              aria-label={`Nickname for ${log.pokemon}`}
+              className="px-2 py-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs w-28"
+            />
+            <select
+              value={log.status}
+              onChange={(e) => patchLog({ status: e.target.value as EncounterStatus })}
+              aria-label={`Status for ${log.pokemon}`}
+              className={cn('px-2 py-1 rounded-lg border text-xs font-bold cursor-pointer', STATUS_BADGE_CLS[log.status])}
+            >
+              <option value="party">Party</option>
+              <option value="boxed">Box</option>
+              <option value="dead">Dead</option>
+              <option value="missed">Missed</option>
+              {(log.status === 'caught' || log.status === 'alive') && (
+                <option value={log.status}>{log.status === 'caught' ? 'Caught (Active)' : 'Alive (Active)'}</option>
+              )}
+            </select>
+            <button
+              type="button"
+              onClick={() => setExpandedLoc(isExp ? null : loc)}
+              className={cn(
+                'inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-xs font-semibold cursor-pointer transition',
+                isExp
+                  ? 'bg-[var(--accent)] text-white border-[var(--accent)]'
+                  : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:border-[var(--accent)]',
+              )}
+            >
+              Stats &amp; Moves
+              <ChevronDown className={cn('w-3.5 h-3.5 transition-transform', isExp && 'rotate-180')} />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (window.confirm(`Remove ${log.pokemon} from ${loc}?`)) setEncounterLog(loc, null);
+              }}
+              className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-red-500 hover:bg-red-500/10 cursor-pointer"
+              aria-label={`Remove ${log.pokemon} from ${loc}`}
+              title="Remove encounter"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+
+        {/* Expandable Full Set Editor */}
+        {isExp && (
+          <div className="p-4 pt-3 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)]/80 space-y-4 text-xs">
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+              <label className="space-y-1">
+                <span className="text-[10px] font-semibold uppercase text-[var(--text-muted)]">Level</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={100}
+                  value={log.level ?? 50}
+                  onChange={(e) => patchLog({ level: Math.max(1, Math.min(100, Number(e.target.value) || 1)) })}
+                  className="w-full px-2 py-1.5 rounded-lg font-mono-num bg-[var(--bg-surface-2)] border border-[var(--border-subtle)]"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-[10px] font-semibold uppercase text-[var(--text-muted)]">Nature</span>
+                <select
+                  value={nature}
+                  onChange={(e) => patchLog({ nature: e.target.value })}
+                  className="w-full px-2 py-1.5 rounded-lg bg-[var(--bg-surface-2)] border border-[var(--border-subtle)]"
+                >
+                  {NATURES.map((n) => <option key={n} value={n}>{n}</option>)}
+                </select>
+              </label>
+              <label className="space-y-1">
+                <span className="text-[10px] font-semibold uppercase text-[var(--text-muted)]">Ability</span>
+                <input
+                  list={`ab-list-${loc}`}
+                  value={log.ability || ''}
+                  onChange={(e) => patchLog({ ability: e.target.value })}
+                  placeholder="Ability..."
+                  className="w-full px-2 py-1.5 rounded-lg bg-[var(--bg-surface-2)] border border-[var(--border-subtle)]"
+                />
+                <datalist id={`ab-list-${loc}`}>
+                  {speciesAbilityNames.map((n) => <option key={`sp-${n}`} value={n} />)}
+                  {data.abilities.map((a) => <option key={`all-${a.id}`} value={a.name} />)}
+                </datalist>
+              </label>
+              <label className="space-y-1">
+                <span className="text-[10px] font-semibold uppercase text-[var(--text-muted)]">Held Item</span>
+                <input
+                  list="rr-items-datalist"
+                  value={log.item || ''}
+                  onChange={(e) => patchLog({ item: e.target.value })}
+                  placeholder="None"
+                  className="w-full px-2 py-1.5 rounded-lg bg-[var(--bg-surface-2)] border border-[var(--border-subtle)]"
+                />
+              </label>
+              <div className="flex items-end gap-1.5">
+                <label className="space-y-1 flex-1">
+                  <span className="text-[10px] font-semibold uppercase text-[var(--text-muted)]">Gender</span>
+                  <select
+                    value={log.gender || ''}
+                    onChange={(e) => patchLog({ gender: (e.target.value || undefined) as RouteEncounterLog['gender'] })}
+                    className="w-full px-2 py-1.5 rounded-lg bg-[var(--bg-surface-2)] border border-[var(--border-subtle)]"
+                  >
+                    <option value="">—</option>
+                    <option value="M">M</option>
+                    <option value="F">F</option>
+                  </select>
+                </label>
+                <button
+                  type="button"
+                  onClick={() => patchLog({ shiny: !log.shiny })}
+                  title="Toggle Shiny"
+                  className={cn(
+                    'px-2.5 py-1.5 rounded-lg border font-bold cursor-pointer',
+                    log.shiny ? 'bg-amber-500/20 text-amber-500 border-amber-500/40' : 'bg-[var(--bg-surface-2)] text-[var(--text-muted)] border-[var(--border-subtle)]',
+                  )}
+                >
+                  ★
+                </button>
+              </div>
+            </div>
+
+            {/* Moves */}
+            <div className="space-y-1.5">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">Moves (4)</div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                {[0, 1, 2, 3].map((slot) => (
+                  <input
+                    key={slot}
+                    list="rr-moves-datalist"
+                    value={moves[slot] || ''}
+                    onChange={(e) => setMoveAt(slot, e.target.value)}
+                    placeholder={`Move ${slot + 1}`}
+                    className="px-2.5 py-1.5 rounded-lg bg-[var(--bg-surface-2)] border border-[var(--border-subtle)]"
+                  />
+                ))}
+              </div>
+            </div>
+
+            {/* IVs / EVs / Live Computed Stats */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between flex-wrap gap-2">
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                  IVs (0–31), EVs (0–252) &amp; Computed Stats
+                </span>
+                <button
+                  type="button"
+                  onClick={() => patchLog({ ivs: { ...DEFAULT_IVS }, evs: { ...DEFAULT_EVS } })}
+                  className="text-[10px] font-bold text-[var(--accent)] hover:underline cursor-pointer"
+                >
+                  Set Min Grind (31 IV / 0 EV)
+                </button>
+              </div>
+              <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+                {STAT_KEYS.map(({ key, label }) => (
+                  <div key={key} className="surface-2 rounded-lg p-2 space-y-1 text-center">
+                    <div className="text-[10px] font-bold text-[var(--text-secondary)]">{label}</div>
+                    <div className="flex items-center gap-1 justify-center">
+                      <span className="text-[9px] text-[var(--text-muted)] w-4">IV</span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={31}
+                        value={ivs[key]}
+                        onChange={(e) => updateStat('ivs', key, e.target.value)}
+                        className="w-12 px-1 py-0.5 rounded text-center font-mono-num bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[11px]"
+                      />
+                    </div>
+                    <div className="flex items-center gap-1 justify-center">
+                      <span className="text-[9px] text-[var(--text-muted)] w-4">EV</span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={252}
+                        value={evs[key]}
+                        onChange={(e) => updateStat('evs', key, e.target.value)}
+                        className="w-12 px-1 py-0.5 rounded text-center font-mono-num bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[11px]"
+                      />
+                    </div>
+                    {computedStats && (
+                      <div className="font-mono-num text-[11px] font-extrabold text-[var(--accent)] pt-0.5 border-t border-[var(--border-subtle)]">
+                        {computedStats[key]}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between pt-1">
+              <span className="text-[10px] text-[var(--text-muted)]">
+                Synced automatically with the <strong>Battle &amp; AI Calc</strong> → <em>Import → Pull from Run Tracker</em>.
+              </span>
+              <Link
+                to="/calc"
+                className="inline-flex items-center gap-1 text-[11px] font-bold text-[var(--accent)] hover:underline"
+              >
+                <Calculator className="w-3.5 h-3.5" /> Open Battle Calc
+              </Link>
+            </div>
+          </div>
+        )}
+      </div>
+    );
   };
 
   return (
@@ -194,16 +817,87 @@ export const TrackerPage: React.FC = () => {
               className="w-full px-3 py-2 rounded-lg bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] text-sm font-semibold outline-none focus:border-[var(--accent)]"
             />
           </label>
-          <label className="block space-y-1">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">Starter Chosen</span>
-            <input
-              list="rr-species-datalist"
-              value={tracker.starter}
-              onChange={(e) => setRunMeta({ starter: e.target.value })}
-              placeholder="e.g. Mudkip, Sprigatito..."
-              className="w-full px-3 py-2 rounded-lg bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] text-sm outline-none focus:border-[var(--accent)]"
-            />
-          </label>
+
+          {/* Starter Chosen — searchable dropdown that auto-adds to Encounters! */}
+          <div className="space-y-1 relative" ref={starterMenuRef}>
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">Starter Chosen</span>
+              {tracker.starter && (
+                <span className="text-[10px] font-bold text-amber-600 dark:text-amber-400">Auto-logged @ Pallet Town</span>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => setStarterOpen((v) => !v)}
+              className="w-full px-3 py-2 rounded-lg bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] hover:border-[var(--accent)] text-sm flex items-center justify-between gap-2 cursor-pointer transition"
+            >
+              <span className="flex items-center gap-2 min-w-0">
+                {starterSpecies ? (
+                  <PokemonSprite species={starterSpecies} alt={tracker.starter} size={24} />
+                ) : (
+                  <Sparkles className="w-4 h-4 text-[var(--text-muted)]" />
+                )}
+                <span className={cn('truncate font-semibold', !tracker.starter && 'text-[var(--text-muted)] font-normal')}>
+                  {tracker.starter || 'Select starter...'}
+                </span>
+              </span>
+              <ChevronDown className={cn('w-4 h-4 text-[var(--text-muted)] shrink-0 transition', starterOpen && 'rotate-180')} />
+            </button>
+
+            {starterOpen && (
+              <div className="absolute z-40 left-0 right-0 mt-1 surface rounded-xl shadow-2xl border border-[var(--border-strong)] overflow-hidden">
+                <div className="p-2 border-b border-[var(--border-subtle)] flex items-center gap-1.5">
+                  <Search className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
+                  <input
+                    autoFocus
+                    value={starterQuery}
+                    onChange={(e) => setStarterQuery(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && starterQuery.trim()) {
+                        e.preventDefault();
+                        const top = starterChoices[0];
+                        handleSelectStarter(top ? top.displayName : starterQuery.trim());
+                      }
+                    }}
+                    placeholder="Search any starter..."
+                    className="flex-1 bg-transparent text-xs outline-none text-[var(--text-primary)]"
+                  />
+                  {starterQuery && (
+                    <button type="button" onClick={() => setStarterQuery('')} className="text-[var(--text-muted)] cursor-pointer">
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+                <div className="max-h-60 overflow-y-auto divide-y divide-[var(--border-subtle)]/50">
+                  {starterChoices.map((s) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() => handleSelectStarter(s.displayName)}
+                      className="w-full px-3 py-1.5 flex items-center justify-between gap-2 text-xs hover:bg-[var(--bg-surface-2)] cursor-pointer text-left"
+                    >
+                      <span className="flex items-center gap-2 font-semibold">
+                        <PokemonSprite species={s} alt={s.displayName} size={26} />
+                        {s.displayName}
+                      </span>
+                      <span className="flex gap-1">
+                        {s.types.map((tid) => <TypeBadge key={tid} type={data.typesById[tid]} size="xs" />)}
+                      </span>
+                    </button>
+                  ))}
+                  {starterQuery.trim() && starterChoices.length === 0 && (
+                    <button
+                      type="button"
+                      onClick={() => handleSelectStarter(starterQuery.trim())}
+                      className="w-full px-3 py-2 text-xs font-semibold text-[var(--accent)] hover:bg-[var(--bg-surface-2)] cursor-pointer text-left"
+                    >
+                      Use custom starter &ldquo;{starterQuery.trim()}&rdquo;
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
         </div>
 
         <div className="lg:col-span-2 grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -440,175 +1134,392 @@ export const TrackerPage: React.FC = () => {
         </section>
       )}
 
-      {/* Encounters + Manual Logger */}
+      {/* Encounters Tab — Rich Dropdowns, Auto-Jump Next Unlogged, Party/Box/Dead Sorting & Full Stat/Move Editor */}
       {tab === 'encounters' && (
         <section className="surface rounded-2xl p-5 space-y-5">
-          <div>
-            <h2 className="font-bold text-base">Route Encounters ({encounterEntries.length})</h2>
-            <p className="text-xs text-[var(--text-muted)]">
-              {activeCount} active · {boxedCount} boxed · {deadCount} fainted.
-            </p>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="font-bold text-base">Route Encounters &amp; Team Manager</h2>
+              <p className="text-xs text-[var(--text-muted)]">
+                Log catches in game-path order, sort into Party / Box / Dead, and edit moves, abilities, IVs &amp; EVs directly.
+              </p>
+            </div>
+            <Link
+              to="/calc"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-[var(--accent-soft)] text-[var(--accent)] border border-[var(--accent)]/30 hover:bg-[var(--accent)] hover:text-white transition"
+            >
+              <Calculator className="w-3.5 h-3.5" /> Calc vs Bosses
+            </Link>
           </div>
 
-          <form onSubmit={handleAddEncounter} className="surface-2 rounded-xl p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 items-end">
-            <label className="space-y-1 lg:col-span-2">
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">Location / Route</span>
-              <input
-                list="rr-locations-datalist"
-                value={newLoc}
-                onChange={(e) => setNewLoc(e.target.value)}
-                placeholder="e.g. Route 1, Viridian Forest..."
-                required
-                className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs outline-none focus:border-[var(--accent)]"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">Pokémon</span>
-              <input
-                list="rr-species-datalist"
-                value={newMon}
-                onChange={(e) => setNewMon(e.target.value)}
-                placeholder="e.g. Poochyena..."
-                required
-                className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs outline-none focus:border-[var(--accent)]"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">Nickname</span>
-              <input
-                value={newNick}
-                onChange={(e) => setNewNick(e.target.value)}
-                placeholder="Optional..."
-                className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs outline-none focus:border-[var(--accent)]"
-              />
-            </label>
-            <div className="flex items-end gap-1.5">
-              <label className="space-y-1 flex-1">
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">Status</span>
-                <select
-                  value={newStatus}
-                  onChange={(e) => setNewStatus(e.target.value as EncounterStatus)}
-                  className="w-full px-2 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs"
+          {/* Encounter Logger Form with Proper Dropdowns */}
+          <form onSubmit={handleAddEncounter} className="surface-2 rounded-2xl p-4 space-y-3 border border-[var(--border-subtle)]">
+            <div className="flex items-center justify-between flex-wrap gap-2">
+              <span className="text-xs font-bold text-[var(--text-primary)] flex items-center gap-1.5">
+                <MapPin className="w-3.5 h-3.5 text-[var(--accent)]" /> Log Encounter
+              </span>
+              <div className="flex items-center gap-2 flex-wrap">
+                <button
+                  type="button"
+                  onClick={handleJumpNextUnlogged}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--accent)] text-[var(--accent)] cursor-pointer transition"
                 >
-                  <option value="caught">Caught</option>
-                  <option value="alive">Alive</option>
-                  <option value="boxed">Boxed</option>
-                  <option value="dead">Dead</option>
-                  <option value="missed">Missed</option>
-                </select>
-              </label>
-              <button
-                type="button"
-                onClick={() => setNewShiny((s) => !s)}
-                title="Mark as shiny"
-                className={cn(
-                  'px-2 py-1.5 rounded-lg border text-xs font-bold cursor-pointer',
-                  newShiny ? 'bg-amber-500/20 text-amber-500 border-amber-500/40' : 'bg-[var(--bg-surface)] text-[var(--text-muted)] border-[var(--border-subtle)]',
+                  Next unlogged <ArrowRight className="w-3 h-3" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRandomizerMode((r) => !r);
+                    setMonQuery('');
+                  }}
+                  className={cn(
+                    'inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition',
+                    randomizerMode
+                      ? 'bg-purple-500/20 text-purple-600 dark:text-purple-300 border-purple-500/40'
+                      : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:border-[var(--border-strong)]',
+                  )}
+                  title="Allow picking or typing any Pokémon (for Randomizer runs)"
+                >
+                  <Shuffle className="w-3 h-3" /> Randomizer: {randomizerMode ? 'ON' : 'OFF'}
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end">
+              {/* Custom Location Dropdown */}
+              <div className="md:col-span-4 space-y-1 relative" ref={locMenuRef}>
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">Location / Route</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLocOpen((v) => !v);
+                    setMonOpen(false);
+                  }}
+                  className="w-full px-3 py-2 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--accent)] text-xs flex items-center justify-between gap-2 cursor-pointer text-left"
+                >
+                  <span className="flex items-center gap-2 min-w-0">
+                    <span
+                      className={cn(
+                        'w-2 h-2 rounded-full shrink-0',
+                        tracker.encounters[newLoc] ? STATUS_DOT_CLS[tracker.encounters[newLoc].status] : 'bg-slate-400/40',
+                      )}
+                    />
+                    <span className={cn('truncate font-semibold', !newLoc && 'text-[var(--text-muted)] font-normal')}>
+                      {newLoc || 'Select location...'}
+                    </span>
+                    {newLoc && isPostgameLocation(newLoc) && (
+                      <span className="text-[9px] font-bold uppercase px-1 rounded bg-purple-500/15 text-purple-600 dark:text-purple-300 shrink-0">
+                        Post
+                      </span>
+                    )}
+                  </span>
+                  <ChevronDown className={cn('w-3.5 h-3.5 text-[var(--text-muted)] shrink-0 transition', locOpen && 'rotate-180')} />
+                </button>
+
+                {locOpen && (
+                  <div className="absolute z-40 left-0 right-0 mt-1 surface rounded-xl shadow-2xl border border-[var(--border-strong)] overflow-hidden">
+                    <div className="p-2 border-b border-[var(--border-subtle)] flex items-center gap-1.5">
+                      <Search className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
+                      <input
+                        autoFocus
+                        value={locQuery}
+                        onChange={(e) => setLocQuery(e.target.value)}
+                        placeholder="Search routes, caves, islands..."
+                        className="flex-1 bg-transparent text-xs outline-none"
+                      />
+                      {locQuery && (
+                        <button type="button" onClick={() => setLocQuery('')} className="text-[var(--text-muted)] cursor-pointer">
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                    <div className="max-h-72 overflow-y-auto">
+                      {filterLocs(mainLocations).length > 0 && (
+                        <>
+                          <div className="px-3 py-1 text-[10px] font-extrabold uppercase tracking-wider text-[var(--text-muted)] bg-[var(--bg-surface-2)] sticky top-0">
+                            Main Story Path
+                          </div>
+                          {filterLocs(mainLocations).map((l) => renderLocOption(l, false))}
+                        </>
+                      )}
+                      {filterLocs(postgameLocations).length > 0 && (
+                        <>
+                          <div className="px-3 py-1 text-[10px] font-extrabold uppercase tracking-wider text-purple-600 dark:text-purple-300 bg-purple-500/10 sticky top-0">
+                            Postgame Only (Sevii &amp; Secret Areas)
+                          </div>
+                          {filterLocs(postgameLocations).map((l) => renderLocOption(l, true))}
+                        </>
+                      )}
+                      {filterLocs(miscLocations).length > 0 && (
+                        <>
+                          <div className="px-3 py-1 text-[10px] font-extrabold uppercase tracking-wider text-[var(--text-muted)] bg-[var(--bg-surface-2)] sticky top-0">
+                            Special &amp; Misc
+                          </div>
+                          {filterLocs(miscLocations).map((l) => renderLocOption(l, false))}
+                        </>
+                      )}
+                    </div>
+                  </div>
                 )}
+              </div>
+
+              {/* Custom Pokémon Dropdown (route-limited unless Randomizer is ON!) */}
+              <div className="md:col-span-3 space-y-1 relative" ref={monMenuRef}>
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                    Pokémon {randomizerMode ? '(Any)' : `(${routeEncounters.length} on route)`}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMonOpen((v) => !v);
+                    setLocOpen(false);
+                  }}
+                  className="w-full px-3 py-2 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--accent)] text-xs flex items-center justify-between gap-2 cursor-pointer text-left"
+                >
+                  <span className="flex items-center gap-2 min-w-0">
+                    {newMon && (
+                      <PokemonSprite species={matchSpecies(newMon)} alt={newMon} size={20} />
+                    )}
+                    <span className={cn('truncate font-semibold', !newMon && 'text-[var(--text-muted)] font-normal')}>
+                      {newMon || (randomizerMode ? 'Pick or type any...' : 'Select encounter...')}
+                    </span>
+                  </span>
+                  <ChevronDown className={cn('w-3.5 h-3.5 text-[var(--text-muted)] shrink-0 transition', monOpen && 'rotate-180')} />
+                </button>
+
+                {monOpen && (
+                  <div className="absolute z-40 left-0 right-0 mt-1 surface rounded-xl shadow-2xl border border-[var(--border-strong)] overflow-hidden min-w-[260px]">
+                    <div className="p-2 border-b border-[var(--border-subtle)] flex items-center gap-1.5">
+                      <Search className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
+                      <input
+                        autoFocus
+                        value={monQuery}
+                        onChange={(e) => setMonQuery(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && randomizerMode && monQuery.trim()) {
+                            e.preventDefault();
+                            setNewMon(monQuery.trim());
+                            setMonOpen(false);
+                            setMonQuery('');
+                          }
+                        }}
+                        placeholder={randomizerMode ? 'Type any Pokémon name...' : `Filter ${newLoc} encounters...`}
+                        className="flex-1 bg-transparent text-xs outline-none"
+                      />
+                    </div>
+                    <div className="max-h-72 overflow-y-auto divide-y divide-[var(--border-subtle)]/40">
+                      {!randomizerMode ? (
+                        filteredRouteMons.length > 0 ? (
+                          filteredRouteMons.map((re) => {
+                            const sp = re.speciesId != null ? data.speciesById[re.speciesId] : matchSpecies(re.pokemon);
+                            return (
+                              <button
+                                key={re.pokemon}
+                                type="button"
+                                onClick={() => {
+                                  setNewMon(re.pokemon);
+                                  setMonOpen(false);
+                                  setMonQuery('');
+                                }}
+                                className="w-full px-3 py-2 flex items-center justify-between gap-2 text-left hover:bg-[var(--bg-surface-2)] cursor-pointer text-xs"
+                              >
+                                <span className="flex items-center gap-2 min-w-0">
+                                  <PokemonSprite species={sp} alt={re.pokemon} size={26} />
+                                  <span className="min-w-0">
+                                    <span className="font-bold block truncate">{re.pokemon}</span>
+                                    <span className="text-[10px] text-[var(--text-muted)] block truncate">
+                                      {re.methods.join(' / ')}
+                                      {re.times.length > 0 ? ` · ${re.times.join('/')}` : ''}
+                                      {re.levels.length > 0 ? ` · Lv.${re.levels[0]}` : ''}
+                                    </span>
+                                  </span>
+                                </span>
+                                {re.rarities.length > 0 && (
+                                  <span className="font-mono-num text-[10px] text-[var(--text-muted)] shrink-0">{re.rarities[0]}</span>
+                                )}
+                              </button>
+                            );
+                          })
+                        ) : (
+                          <div className="p-3 text-center space-y-2 text-xs text-[var(--text-muted)]">
+                            <div>No route encounters match.</div>
+                            <button
+                              type="button"
+                              onClick={() => setRandomizerMode(true)}
+                              className="text-[var(--accent)] font-bold hover:underline cursor-pointer"
+                            >
+                              Switch to Randomizer mode to pick any Pokémon
+                            </button>
+                          </div>
+                        )
+                      ) : (
+                        <>
+                          {monQuery.trim() && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setNewMon(monQuery.trim());
+                                setMonOpen(false);
+                                setMonQuery('');
+                              }}
+                              className="w-full px-3 py-2 text-xs font-bold text-[var(--accent)] hover:bg-[var(--bg-surface-2)] cursor-pointer text-left"
+                            >
+                              Use &ldquo;{monQuery.trim()}&rdquo;
+                            </button>
+                          )}
+                          {filteredAllMons.map((s) => (
+                            <button
+                              key={s.id}
+                              type="button"
+                              onClick={() => {
+                                setNewMon(s.displayName);
+                                setMonOpen(false);
+                                setMonQuery('');
+                              }}
+                              className="w-full px-3 py-1.5 flex items-center justify-between gap-2 hover:bg-[var(--bg-surface-2)] cursor-pointer text-xs text-left"
+                            >
+                              <span className="flex items-center gap-2 font-semibold">
+                                <PokemonSprite species={s} alt={s.displayName} size={24} />
+                                {s.displayName}
+                              </span>
+                              <span className="flex gap-1">
+                                {s.types.map((tid) => <TypeBadge key={tid} type={data.typesById[tid]} size="xs" />)}
+                              </span>
+                            </button>
+                          ))}
+                        </>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <label className="md:col-span-2 space-y-1">
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">Nickname</span>
+                <input
+                  value={newNick}
+                  onChange={(e) => setNewNick(e.target.value)}
+                  placeholder="Optional..."
+                  className="w-full px-2.5 py-2 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs outline-none focus:border-[var(--accent)]"
+                />
+              </label>
+
+              <div className="md:col-span-2 flex items-end gap-1.5">
+                <label className="space-y-1 flex-1">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">Sort To</span>
+                  <select
+                    value={newStatus}
+                    onChange={(e) => setNewStatus(e.target.value as EncounterStatus)}
+                    className="w-full px-2 py-2 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs font-semibold"
+                  >
+                    <option value="party">Party</option>
+                    <option value="boxed">Box</option>
+                    <option value="dead">Dead</option>
+                    <option value="missed">Missed</option>
+                  </select>
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setNewShiny((s) => !s)}
+                  title="Mark as shiny"
+                  className={cn(
+                    'px-2.5 py-2 rounded-lg border text-xs font-bold cursor-pointer',
+                    newShiny ? 'bg-amber-500/20 text-amber-500 border-amber-500/40' : 'bg-[var(--bg-surface)] text-[var(--text-muted)] border-[var(--border-subtle)]',
+                  )}
+                >
+                  ★
+                </button>
+              </div>
+
+              <button
+                type="submit"
+                disabled={!newLoc || !newMon}
+                className="md:col-span-1 inline-flex items-center justify-center gap-1 px-3 py-2 rounded-lg bg-[var(--accent)] hover:opacity-90 disabled:opacity-40 text-white text-xs font-bold cursor-pointer disabled:cursor-not-allowed"
               >
-                ★
+                <Plus className="w-3.5 h-3.5" /> Log
               </button>
             </div>
-            <button
-              type="submit"
-              className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-semibold cursor-pointer h-[30px]"
-            >
-              <Plus className="w-3.5 h-3.5" /> Log
-            </button>
           </form>
 
-          {encounterEntries.length === 0 ? (
+          {/* Party / Box / Dead / Missed Filter Tabs */}
+          <div className="flex flex-wrap items-center gap-2">
+            {([
+              ['all', `All (${encounterEntries.length})`, MapPin],
+              ['party', `Party (${partyEntries.length}${partyEntries.length <= 6 ? '/6' : ''})`, Users],
+              ['boxed', `Box (${boxedEntries.length})`, Box],
+              ['dead', `Dead (${deadEntries.length})`, Skull],
+              ['missed', `Missed (${missedEntries.length})`, X],
+            ] as [EncounterBucket, string, React.FC<{ className?: string }>][]).map(([k, lbl, Icon]) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => setEncBucket(k)}
+                className={cn(
+                  'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer',
+                  encBucket === k
+                    ? k === 'dead'
+                      ? 'bg-red-500 text-white border-red-500'
+                      : k === 'boxed'
+                        ? 'bg-sky-500 text-white border-sky-500'
+                        : 'bg-[var(--accent)] text-white border-[var(--accent)]'
+                    : 'bg-[var(--bg-surface-2)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:border-[var(--border-strong)]',
+                )}
+              >
+                <Icon className="w-3.5 h-3.5" /> {lbl}
+              </button>
+            ))}
+            {partyEntries.length > 6 && (
+              <span className="text-[11px] font-semibold text-amber-600 dark:text-amber-400">
+                Tip: move extras to Box so Party reflects your active 6!
+              </span>
+            )}
+          </div>
+
+          {visibleEncounters.length === 0 ? (
             <div className="surface-2 rounded-xl py-10 text-center text-xs text-[var(--text-muted)]">
-              No encounters logged yet. Add one above or from any <Link to="/locations" className="text-[var(--accent)] font-semibold hover:underline">Location page</Link>!
+              {encounterEntries.length === 0
+                ? <>No encounters logged yet. Pick your <strong>Starter</strong> above or log a route encounter!</>
+                : <>No Pokémon in <strong>{normalizeStatusDisplay(encBucket === 'all' ? 'party' : encBucket)}</strong> yet.</>}
+            </div>
+          ) : encBucket === 'all' ? (
+            <div className="space-y-5">
+              {([
+                ['Party / Active', partyEntries, 'text-[var(--accent)]'],
+                ['PC Box', boxedEntries, 'text-sky-600 dark:text-sky-400'],
+                ['Graveyard (Dead)', deadEntries, 'text-red-500'],
+                ['Missed Encounters', missedEntries, 'text-[var(--text-muted)]'],
+              ] as [string, typeof encounterEntries, string][])
+                .filter(([, list]) => list.length > 0)
+                .map(([title, list, color]) => (
+                  <div key={title} className="space-y-2.5">
+                    <div className="flex items-center gap-2">
+                      <h3 className={cn('text-xs font-extrabold uppercase tracking-wider', color)}>
+                        {title} ({list.length})
+                      </h3>
+                      <span className="flex-1 h-px bg-[var(--border-subtle)]" />
+                    </div>
+                    <div className="space-y-2">
+                      {list.map(([loc, log]) => renderEncounterCard(loc, log))}
+                    </div>
+                  </div>
+                ))}
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-[var(--border-subtle)] text-[var(--text-muted)] uppercase tracking-wider">
-                    <th className="py-2 pr-4">Location</th>
-                    <th className="py-2 pr-4">Pokémon</th>
-                    <th className="py-2 pr-4">Nickname</th>
-                    <th className="py-2 pr-4">Status</th>
-                    <th className="py-2 w-10" />
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border-subtle)]">
-                  {encounterEntries.map(([loc, log]) => {
-                    const sp = log.speciesId != null ? data.speciesById[log.speciesId] : undefined;
-                    return (
-                      <tr key={loc}>
-                        <td className="py-2 pr-4 font-semibold">
-                          <Link to={`/locations/${slugRoute(loc)}`} className="text-[var(--accent)] hover:underline">
-                            {loc}
-                          </Link>
-                        </td>
-                        <td className="py-2 pr-4">
-                          {sp ? (
-                            <Link to={`/pokedex/${sp.id}`} className="inline-flex items-center gap-2 font-bold hover:text-[var(--accent)]">
-                              <PokemonSprite species={sp} alt={log.pokemon} size={28} />
-                              {log.pokemon}{log.shiny ? ' ★' : ''}
-                            </Link>
-                          ) : (
-                            <span className="inline-flex items-center gap-2 font-bold">{log.pokemon}{log.shiny ? ' ★' : ''}</span>
-                          )}
-                        </td>
-                        <td className="py-2 pr-4">
-                          <input
-                            value={log.nickname || ''}
-                            onChange={(e) => setEncounterLog(loc, { ...log, nickname: e.target.value })}
-                            placeholder="Nickname..."
-                            aria-label={`Nickname for ${log.pokemon}`}
-                            className="px-2 py-1 rounded bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] text-xs w-32"
-                          />
-                        </td>
-                        <td className="py-2 pr-4">
-                          <select
-                            value={log.status}
-                            onChange={(e) => setEncounterLog(loc, { ...log, status: e.target.value as EncounterStatus })}
-                            aria-label={`Status for ${log.pokemon}`}
-                            className={cn('px-2 py-1 rounded border text-xs font-semibold capitalize', statusColors[log.status])}
-                          >
-                            <option value="caught">Caught</option>
-                            <option value="alive">Alive</option>
-                            <option value="boxed">Boxed</option>
-                            <option value="dead">Dead</option>
-                            <option value="missed">Missed</option>
-                          </select>
-                        </td>
-                        <td className="py-2 text-right">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (window.confirm(`Remove ${log.pokemon} from ${loc}?`)) setEncounterLog(loc, null);
-                            }}
-                            className="p-1 text-[var(--text-muted)] hover:text-red-500 cursor-pointer"
-                            aria-label={`Remove ${log.pokemon} from ${loc}`}
-                            title="Remove encounter"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+            <div className="space-y-2">
+              {visibleEncounters.map(([loc, log]) => renderEncounterCard(loc, log))}
             </div>
           )}
         </section>
       )}
 
-      {/* Shared Datalists */}
-      <datalist id="rr-species-datalist">
-        {data.species.filter((s) => !s.isMega).map((s) => (
-          <option key={s.id} value={s.displayName} />
-        ))}
+      {/* Shared Datalists for Inline Move & Item Editors */}
+      <datalist id="rr-moves-datalist">
+        {data.moves.map((m) => <option key={m.id} value={m.name} />)}
       </datalist>
-      <datalist id="rr-locations-datalist">
-        {refs.locationsList.map((l) => (
-          <option key={l.name} value={l.name} />
-        ))}
+      <datalist id="rr-items-datalist">
+        {data.items.map((i) => <option key={i.id} value={i.name} />)}
       </datalist>
     </div>
   );

@@ -209,96 +209,171 @@ export function detectItemTab(itemName: string): 'tms' | 'mega' | 'z' | 'overwor
   return 'overworld';
 }
 
+export const POSTGAME_START_ORDER = 100;
+
 const LOCATION_ORDER: [string, number][] = [
+  // === MAIN GAME (Early Kanto) ===
   ['pallet town', 1],
   ['route 1', 2],
   ['viridian city', 3],
-  ['route 22', 4],
-  ['route 2', 5],
-  ['viridian forest', 6],
-  ['forest expansion', 7],
-  ['pewter city', 8],
-  ['pewter museum', 9],
-  ['route 3', 10],
-  ['mt. moon', 11],
-  ['mt moon', 11],
-  ['route 4', 12],
-  ['cerulean city', 13],
-  ['route 24', 14],
-  ['route 25', 15],
-  ['route 5', 16],
-  ['route 6', 17],
-  ['vermilion city', 18],
-  ['vermillion city', 18],
-  ['s.s. anne', 19],
-  ['diglett cave', 20],
-  ['route 11', 21],
-  ['route 9', 22],
-  ['route 10', 23],
-  ['rock tunnel', 24],
-  ['power plant', 25],
-  ['lavender town', 26],
-  ['pkmn tower', 27],
-  ['pokémon tower', 27],
-  ['route 8', 28],
-  ['route 7', 29],
-  ['celadon city', 30],
-  ['celadon game corner', 31],
-  ['route 16', 32],
-  ['route 17', 33],
-  ['route 18', 34],
-  ['route 12', 35],
-  ['route 13', 36],
-  ['route 14', 37],
-  ['route 15', 38],
-  ['saffron city', 39],
-  ['silph co', 40],
-  ['fuchsia city', 41],
-  ['safari zone — center', 42],
-  ['safari zone center', 42],
-  ['safari zone — east', 43],
-  ['safari zone — north', 44],
-  ['safari zone north', 44],
-  ['safari zone — west', 45],
-  ['safari zone west', 45],
-  ['safari zone — far-west', 46],
-  ['safari zone far-western', 46],
-  ['safari zone', 47],
-  ['route 19', 48],
-  ['route 20', 49],
-  ['seafoam', 50],
-  ['cinnabar island', 51],
-  ['cinnabar mansion', 52],
-  ['mansion', 52],
-  ['pokémon mansion', 52],
-  ['pokemon mansion', 52],
-  ['route 21a', 53],
-  ['route 21b', 54],
-  ['route 21', 55],
-  ['victory road', 56],
-  ['route 23', 57],
-  ['indigo plateau', 58],
-  ['cerulean cave', 59],
-  ['one island', 60],
-  ['treasure beach', 61],
-  ['kindle road', 62],
-  ['mt. ember', 63],
-  ['two island', 64],
-  ['cape brink', 65],
-  ['three island', 66],
-  ['bond bridge', 67],
-  ['berry forest', 68],
-  ['gouging', 69],
-  ['roams in kanto', 70],
-  ['pokémon center (red nurse)', 80],
-  ['see mystery gifts', 81],
-  ['evolution / form change', 90],
+  ['viridian city\'s gym', 89], // Giovanni Gym (late game)
+  ['route 21a', 4], // Lv.4-6 early grass/water south of Pallet Town
+  ['route 22', 5],
+  ['route 2', 6],
+  ['viridian forest', 7],
+  ['forest expansion', 8],
+  ['viridian forest expansion', 8],
+  ['pewter city', 9],
+  ['pewter museum', 10],
+  ['route 3', 11],
+  ['mt. moon', 12],
+  ['mt moon 1f', 12],
+  ['mt moon b1f', 13],
+  ['mt moon b2f', 14],
+  ['route 4\'s pokemon center', 15],
+  ['route 4', 16],
+  ['cerulean city\'s gym', 17],
+  ['cerulean city', 18],
+  ['route 24', 19],
+  ['route 25', 20],
+  ['route 5\'s pokemon daycare', 21],
+  ['route 5 underground path', 22],
+  ['route 5', 23],
+  ['route 6', 24],
+  ['vermilion city (fan club)', 25],
+  ['vermilion city', 26],
+  ['vermillion city', 26],
+  ['s.s. anne', 27],
+  ['diglett cave b1f', 29],
+  ['diglett cave', 28],
+  ['route 11\'s gate upstairs', 31],
+  ['route 11', 30],
+
+  // === MID GAME (East / Central Kanto) ===
+  ['route 9', 32],
+  ['route 10', 33],
+  ['rock tunnel 1f', 34],
+  ['rock tunnel b1f', 35],
+  ['rock tunnel', 34],
+  ['lavender town', 36],
+  ['pkmn tower 3&5f', 37],
+  ['pkmn tower 4f', 38],
+  ['pkmn tower 6f', 39],
+  ['pkmn tower 7f', 40],
+  ['pokémon tower top', 41],
+  ['route 8', 42],
+  ['route 7', 43],
+  ['celadon city\'s mansion', 44],
+  ['celadon city mansion', 44],
+  ['celadon game corner', 45],
+  ['celadon city restaurant', 46],
+  ['celadon city\'s gym', 47],
+  ['celadon city', 48],
+  ['route 12 and route 16', 49],
+  ['route 16', 50],
+  ['route 17', 51],
+  ['route 18\'s gate upstairs', 53],
+  ['route 18', 52],
+  ['saffron city\'s dojo', 55],
+  ['saffron city', 54],
+  ['silph co. 7f', 57],
+  ['silph co', 56],
+  ['route 12', 58],
+  ['route 13', 59],
+  ['route 14', 60],
+  ['route 15', 61],
+  ['fuchsia city', 62],
+  ['safari zone — center', 63],
+  ['safari zone center', 63],
+  ['safari zone — east', 64],
+  ['safari zone — north', 65],
+  ['safari zone north', 65],
+  ['safari zone — west', 66],
+  ['safari zone west', 66],
+  ['safari zone — far-west', 67],
+  ['safari zone far-western', 67],
+  ['safari zone', 68],
+
+  // === LATE MAIN GAME (Surf / Power Plant / Cinnabar / Cerulean Cave / Victory Road) ===
+  ['power plant', 69],
+  ['route 19', 70],
+  ['route 20', 71],
+  ['seafoam 1f', 72],
+  ['seafoam islands 1f', 72],
+  ['seafoam b1f', 73],
+  ['seafoam islands b1f', 73],
+  ['seafoam b2f', 74],
+  ['seafoam b3f-b4f', 75],
+  ['seafoam b3f', 75],
+  ['seafoam b4f', 76],
+  ['seafoam islands b4f', 76],
+  ['seafoam islands', 72],
+  ['cinnabar island lab', 78],
+  ['cinnabar island', 77],
+  ['mansion 1f', 79],
+  ['pokémon mansion 1f', 79],
+  ['mansion 2f', 80],
+  ['mansion 3f', 81],
+  ['mansion b1f', 82],
+  ['mansion 4f', 83],
+  ['gouging\'s room', 84],
+  ['pokemon mansion', 79],
+  ['route 21b', 85],
+  ['route 21', 85],
+  ['cerulean cave 1f', 86],
+  ['cerulean cave 2f at night or b1f', 88],
+  ['cerulean cave 2f', 87],
+  ['cerulean cave b1f', 88],
+  ['cerulean cave all floors', 89],
+  ['cerulean cave', 86],
+  ['route 23', 90],
+  ['victory road 1f', 91],
+  ['victory road 2f', 92],
+  ['victory road 3f', 93],
+  ['victory road', 91],
+  ['indigo plateau', 94],
+
+  // === POSTGAME ONLY (Sevii Islands, Lv.83-85 Secret Areas, Rematches & Roamers) ===
+  ['one island pokemon center', 101],
+  ['one island pokémon center', 101],
+  ['one island mt', 105],
+  ['one island', 100],
+  ['treasure beach', 102],
+  ['kindle road', 103],
+  ['mt. ember exterior', 104],
+  ['mt. ember 1f', 105],
+  ['mt. ember top', 106],
+  ['mt. ember', 104],
+  ['two island', 107],
+  ['cape brink', 108],
+  ['three island berry forest', 112],
+  ['three island', 109],
+  ['bond bridge', 110],
+  ['berry forest', 111],
+  ['pkmn tower 8f', 113],
+  ['pkmn tower 9f', 114],
+  ['rock tunnel (secret)', 115],
+  ['rock tunnel secret room', 116],
+  ['seafoam islands secret room', 117],
+  ['cinnabar mansion secret area', 118],
+  ['mt', 119],
+  ['roams in kanto', 120],
+  ['gift by erika', 121],
+
+  // === SPECIAL / MISC / FORM CHANGES ===
+  ['pokémon center (red nurse)', 140],
+  ['see mystery gifts', 141],
+  ['evolution / form change', 142],
+  ['make giratina hold', 143],
+  ['make ogerpon hold', 144],
+  ['change greninja', 145],
+  ['hatch an egg', 146],
+  ['unavailable', 199],
 ];
 
 export function getLocationOrderIndex(name: string): number {
   const low = name.toLowerCase().trim();
-  // Sort longest prefix check safely so "route 10" beats "route 1"
-  let bestIdx = 999;
+  let bestIdx = 150;
   let bestLen = -1;
   for (const [prefix, order] of LOCATION_ORDER) {
     if (low === prefix) return order;
@@ -307,7 +382,6 @@ export function getLocationOrderIndex(name: string): number {
       (low.length === prefix.length || /[\s'—\-.,(0-9b]/.test(low[prefix.length]) || prefix.endsWith(' ')) &&
       prefix.length > bestLen
     ) {
-      // Avoid matching "route 1" to "route 10"
       if (/\d$/.test(prefix) && /^\d/.test(low.slice(prefix.length))) continue;
       bestLen = prefix.length;
       bestIdx = order;
@@ -316,10 +390,20 @@ export function getLocationOrderIndex(name: string): number {
   return bestIdx;
 }
 
+export function isPostgameLocation(name: string): boolean {
+  const idx = getLocationOrderIndex(name);
+  return idx >= POSTGAME_START_ORDER && idx < 140;
+}
+
+export function isSpecialMiscLocation(name: string): boolean {
+  return getLocationOrderIndex(name) >= 140;
+}
+
 export function compareLocations(a: string, b: string): number {
   const ia = getLocationOrderIndex(a);
   const ib = getLocationOrderIndex(b);
   if (ia !== ib) return ia - ib;
   return a.localeCompare(b);
 }
+
 

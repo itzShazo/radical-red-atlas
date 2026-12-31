@@ -2,8 +2,8 @@ import React, { createContext, useContext, useEffect, useState, useCallback } fr
 import type { AtlasDataset, CalcMonSet, CalcStats, GameMode } from '../types';
 import { loadAtlasData } from '../lib/data';
 
-export type EncounterStatus = 'caught' | 'alive' | 'boxed' | 'dead' | 'missed';
-const VALID_STATUSES = new Set<EncounterStatus>(['caught', 'alive', 'boxed', 'dead', 'missed']);
+export type EncounterStatus = 'party' | 'caught' | 'alive' | 'boxed' | 'dead' | 'missed';
+const VALID_STATUSES = new Set<EncounterStatus>(['party', 'caught', 'alive', 'boxed', 'dead', 'missed']);
 const VALID_MODES = new Set<GameMode>(['easy', 'default', 'restricted', 'hardcore']);
 
 export interface RouteEncounterLog {
@@ -12,6 +12,15 @@ export interface RouteEncounterLog {
   nickname?: string;
   status: EncounterStatus;
   shiny?: boolean;
+  isStarter?: boolean;
+  level?: number;
+  nature?: string;
+  ability?: string;
+  item?: string;
+  gender?: 'M' | 'F';
+  moves?: string[];
+  ivs?: CalcStats;
+  evs?: CalcStats;
 }
 
 export interface TrackerState {
@@ -108,6 +117,15 @@ function sanitizeTracker(raw: unknown): TrackerState {
         nickname: typeof e.nickname === 'string' ? e.nickname : undefined,
         status,
         shiny: typeof e.shiny === 'boolean' ? e.shiny : undefined,
+        isStarter: typeof e.isStarter === 'boolean' ? e.isStarter : undefined,
+        level: typeof e.level === 'number' && Number.isFinite(e.level) ? Math.max(1, Math.min(100, Math.round(e.level))) : undefined,
+        nature: typeof e.nature === 'string' && e.nature ? e.nature : undefined,
+        ability: typeof e.ability === 'string' && e.ability ? e.ability : undefined,
+        item: typeof e.item === 'string' ? e.item : undefined,
+        gender: e.gender === 'M' || e.gender === 'F' ? e.gender : undefined,
+        moves: Array.isArray(e.moves) ? e.moves.filter((x): x is string => typeof x === 'string').slice(0, 4) : undefined,
+        ivs: e.ivs && typeof e.ivs === 'object' ? sanitizeCalcStats(e.ivs, 31) : undefined,
+        evs: e.evs && typeof e.evs === 'object' ? sanitizeCalcStats(e.evs, 0) : undefined,
       };
     }
   }
