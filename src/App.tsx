@@ -56,8 +56,9 @@ const AppRoutes: React.FC = () => {
         <Route path="/locations" element={<LocationsPage />} />
         <Route path="/locations/:name" element={<LocationsPage />} />
         <Route path="/items" element={<ItemsPage />} />
-        <Route path="/moves" element={<MovesAbilitiesPage />} />
+        <Route path="/moves" element={<MovesAbilitiesPage view="moves" />} />
         <Route path="/moves/:id" element={<MoveDetailPage />} />
+        <Route path="/abilities" element={<MovesAbilitiesPage view="abilities" />} />
         <Route path="/abilities/:id" element={<AbilityDetailPage />} />
         <Route path="/eggs" element={<WonderEggsPage />} />
         <Route path="/guides" element={<GuidesPage />} />

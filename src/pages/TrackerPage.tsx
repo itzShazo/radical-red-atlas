@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { CheckCircle2, Download, Plus, RotateCcw, Search, Trash2, Upload } from 'lucide-react';
 import { useAtlas, type EncounterStatus } from '../context/AtlasContext';
 import { getCrossRefs } from '../lib/data';
-import { cn, getLevelCapForMode, normalizeText, slugRoute } from '../lib/utils';
+import { cn, compareLocations, getLevelCapForMode, normalizeText, slugRoute } from '../lib/utils';
 import { ItemSprite, ModePill, PokemonSprite } from '../components/ui';
 
 type TrackerTab = 'caps' | 'bosses' | 'encounters' | 'tms' | 'megas';
@@ -46,7 +46,7 @@ export const TrackerPage: React.FC = () => {
   const totalTms = data.itemsGuide.tms.length;
   const totalMegas = data.itemsGuide.megaStones.length;
 
-  const encounterEntries = Object.entries(tracker.encounters).sort(([a], [b]) => a.localeCompare(b));
+  const encounterEntries = Object.entries(tracker.encounters).sort(([a], [b]) => compareLocations(a, b));
   const deadCount = encounterEntries.filter(([, e]) => e.status === 'dead').length;
   const boxedCount = encounterEntries.filter(([, e]) => e.status === 'boxed').length;
   const activeCount = encounterEntries.filter(([, e]) => e.status === 'caught' || e.status === 'alive').length;

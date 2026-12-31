@@ -104,10 +104,27 @@ MOVE_ALIASES = {
 
 ABILITY_ALIASES = {
     "neutralizegas": "neutralizinggas",
+    "neutralizinggas": "neutralizegas",
     "electromrphosis": "electromorphosis",
+    "electromorphosis": "electromrphosis",
     "swordofruin": "swordsofruin",
+    "swordsofruin": "swordofruin",
     "comotose": "comatose",
     "dauntlesssheild": "dauntlessshield",
+}
+
+ABILITY_DISPLAY_FIXES = {
+    "OrichalcumPulse": "Orichalcum Pulse",
+    "SupremeOverlord": "Supreme Overlord",
+    "ThermalExchange": "Thermal Exchange",
+    "WaterCompaction": "Water Compaction",
+    "Electromrphosis": "Electromorphosis",
+    "Neutralize Gas": "Neutralizing Gas",
+    "Sword Of Ruin": "Swords of Ruin",
+}
+
+MOVE_DESC_FIXES = {
+    824: "Raises allies' critical-hit ratio; grants a larger boost to Dragon-type allies.",
 }
 
 # Spoilers: late-game story + rematch + Johto + E4 + Postgame
@@ -135,7 +152,6 @@ def clean_str(val: Any) -> str:
 
 def title_case(s: str) -> str:
     t = s.title()
-    # Fix Python .title() apostrophe & ordinal/acronym quirks
     t = re.sub(r"'S\b", "'s", t)
     t = re.sub(r"'T\b", "'t", t)
     t = re.sub(r"\b(B?[1-9]F)\b", lambda m: m.group(1).upper(), t, flags=re.I)
@@ -143,6 +159,7 @@ def title_case(s: str) -> str:
     t = re.sub(r"\bMt\.\b", "Mt.", t, flags=re.I)
     t = re.sub(r"\bEx\b", "EX", t)
     t = re.sub(r"\bVs\.?\b", "vs.", t, flags=re.I)
+    t = re.sub(r"\bVermillion\b", "Vermilion", t, flags=re.I)
     return t
 
 
@@ -191,8 +208,7 @@ def resolve_move_id(name: str, move_lookup: dict[str, int]) -> int | None:
 def resolve_ability_id(raw: str, ability_lookup: dict[str, int]) -> int | None:
     if not raw:
         return None
-    primary = raw.split("/")[0].strip()
-    # Strip trailing parentheticals like "(Both)", "(Mega)", "(Dusk)", "(Wings)"
+    primary = re.split(r"\s*/\s*|\s+or\s+", raw, flags=re.I)[0].strip()
     primary = re.sub(r"\s*\([^)]*\)\s*", " ", primary).strip()
     nk = norm_key(primary)
     if nk in ability_lookup:
@@ -1404,7 +1420,14 @@ def main() -> None:
     for k, v in raw_moves.items():
         mid = int(k)
         name = clean_str(v.get("name", ""))
-        if not name or name.startswith("-"):
+        desc = MOVE_DESC_FIXES.get(mid, clean_str(v.get("description", "")))
+        if (
+            not name
+            or name.startswith("-")
+            or name.lower() == "placeholder"
+            or re.match(r"^Z-Move\s+\d+$", name, re.I)
+            or (mid >= 901 and "dynamax move" in desc.lower())
+        ):
             continue
         moves_list.append({
             "id": mid,
@@ -1416,7 +1439,7 @@ def main() -> None:
             "secondaryEffectChance": int(v.get("secondaryEffectChance", 0)),
             "priority": int(v.get("priority", 0)),
             "split": int(v.get("split", 0)),
-            "description": clean_str(v.get("description", "")),
+            "description": desc,
             "restrictedBanned": banned_move_lookup.get(norm_key(name)),
         })
         move_lookup[norm_key(name)] = mid
@@ -1439,20 +1462,21 @@ def main() -> None:
                     "cost": tut.get("cost", ""),
                 })
 
-    # Abilities (index ALL secondary names in v["names"]!)
+    # Abilities (index ALL secondary names in v["names"] and fix typos/spacing!)
     abilities_list: list[dict[str, Any]] = []
     ability_lookup: dict[str, int] = {}
     banned_ab_set = {norm_key(x) for x in restrictions["bannedAbilities"]}
     changed_ab_map = {norm_key(x["banned"]): x["replacement"] for x in restrictions["abilityChanges"]}
     for k, v in raw_abilities.items():
         aid = int(k)
-        names = [clean_str(n) for n in v.get("names", []) if clean_str(n)]
-        if not names or names[0].startswith("-"):
+        raw_names = [clean_str(n) for n in v.get("names", []) if clean_str(n)]
+        if not raw_names or raw_names[0].startswith("-") or raw_names[0].lower() in ("placeholder", "none", "blank"):
             continue
+        names = [ABILITY_DISPLAY_FIXES.get(n, n) for n in raw_names]
         aliases = names[1:]
         r_status = None
         r_repl = None
-        for nm in names:
+        for nm in raw_names + names:
             nk = norm_key(nm)
             if nk in changed_ab_map:
                 r_status, r_repl = "changed", changed_ab_map[nk]
@@ -1467,7 +1491,7 @@ def main() -> None:
             "restrictedStatus": r_status,
             "restrictedReplacement": r_repl,
         })
-        for nm in names:
+        for nm in raw_names + names:
             ability_lookup[norm_key(nm)] = aid
     abilities_list.sort(key=lambda a: a["name"])
 

@@ -208,3 +208,118 @@ export function detectItemTab(itemName: string): 'tms' | 'mega' | 'z' | 'overwor
   if (/ium(\s*z)?$/i.test(low)) return 'z';
   return 'overworld';
 }
+
+const LOCATION_ORDER: [string, number][] = [
+  ['pallet town', 1],
+  ['route 1', 2],
+  ['viridian city', 3],
+  ['route 22', 4],
+  ['route 2', 5],
+  ['viridian forest', 6],
+  ['forest expansion', 7],
+  ['pewter city', 8],
+  ['pewter museum', 9],
+  ['route 3', 10],
+  ['mt. moon', 11],
+  ['mt moon', 11],
+  ['route 4', 12],
+  ['cerulean city', 13],
+  ['route 24', 14],
+  ['route 25', 15],
+  ['route 5', 16],
+  ['route 6', 17],
+  ['vermilion city', 18],
+  ['vermillion city', 18],
+  ['s.s. anne', 19],
+  ['diglett cave', 20],
+  ['route 11', 21],
+  ['route 9', 22],
+  ['route 10', 23],
+  ['rock tunnel', 24],
+  ['power plant', 25],
+  ['lavender town', 26],
+  ['pkmn tower', 27],
+  ['pokémon tower', 27],
+  ['route 8', 28],
+  ['route 7', 29],
+  ['celadon city', 30],
+  ['celadon game corner', 31],
+  ['route 16', 32],
+  ['route 17', 33],
+  ['route 18', 34],
+  ['route 12', 35],
+  ['route 13', 36],
+  ['route 14', 37],
+  ['route 15', 38],
+  ['saffron city', 39],
+  ['silph co', 40],
+  ['fuchsia city', 41],
+  ['safari zone — center', 42],
+  ['safari zone center', 42],
+  ['safari zone — east', 43],
+  ['safari zone — north', 44],
+  ['safari zone north', 44],
+  ['safari zone — west', 45],
+  ['safari zone west', 45],
+  ['safari zone — far-west', 46],
+  ['safari zone far-western', 46],
+  ['safari zone', 47],
+  ['route 19', 48],
+  ['route 20', 49],
+  ['seafoam', 50],
+  ['cinnabar island', 51],
+  ['cinnabar mansion', 52],
+  ['mansion', 52],
+  ['pokémon mansion', 52],
+  ['pokemon mansion', 52],
+  ['route 21a', 53],
+  ['route 21b', 54],
+  ['route 21', 55],
+  ['victory road', 56],
+  ['route 23', 57],
+  ['indigo plateau', 58],
+  ['cerulean cave', 59],
+  ['one island', 60],
+  ['treasure beach', 61],
+  ['kindle road', 62],
+  ['mt. ember', 63],
+  ['two island', 64],
+  ['cape brink', 65],
+  ['three island', 66],
+  ['bond bridge', 67],
+  ['berry forest', 68],
+  ['gouging', 69],
+  ['roams in kanto', 70],
+  ['pokémon center (red nurse)', 80],
+  ['see mystery gifts', 81],
+  ['evolution / form change', 90],
+];
+
+export function getLocationOrderIndex(name: string): number {
+  const low = name.toLowerCase().trim();
+  // Sort longest prefix check safely so "route 10" beats "route 1"
+  let bestIdx = 999;
+  let bestLen = -1;
+  for (const [prefix, order] of LOCATION_ORDER) {
+    if (low === prefix) return order;
+    if (
+      low.startsWith(prefix) &&
+      (low.length === prefix.length || /[\s'—\-.,(0-9b]/.test(low[prefix.length]) || prefix.endsWith(' ')) &&
+      prefix.length > bestLen
+    ) {
+      // Avoid matching "route 1" to "route 10"
+      if (/\d$/.test(prefix) && /^\d/.test(low.slice(prefix.length))) continue;
+      bestLen = prefix.length;
+      bestIdx = order;
+    }
+  }
+  return bestIdx;
+}
+
+export function compareLocations(a: string, b: string): number {
+  const ia = getLocationOrderIndex(a);
+  const ib = getLocationOrderIndex(b);
+  if (ia !== ib) return ia - ib;
+  return a.localeCompare(b);
+}
+

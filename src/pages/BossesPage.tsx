@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowDown, ArrowLeft, Check, CheckCircle2, Copy, ListOrdered, ShieldAlert, Sparkles, LayoutGrid } from 'lucide-react';
+import { ArrowDown, ArrowLeft, Check, CheckCircle2, ChevronDown, Copy, ListOrdered, ShieldAlert, Sparkles, LayoutGrid } from 'lucide-react';
 import { useAtlas } from '../context/AtlasContext';
 import type { BossBattle } from '../types';
 import { bossToShowdownPaste, cn, detectItemTab, formatBossLevel, getLevelCapForMode, normalizeText } from '../lib/utils';
@@ -278,6 +278,7 @@ export const BossesPage: React.FC = () => {
   const [query, setQuery] = useState('');
   const [modeOverride, setModeOverride] = useState<'auto' | 'default' | 'hardcore'>('auto');
   const [showOptional, setShowOptional] = useState(true);
+  const [expandedOrderIdx, setExpandedOrderIdx] = useState<number | null>(null);
   const [limit, setLimit] = useState(24);
 
   const activeBossMode: 'default' | 'hardcore' =
@@ -517,60 +518,85 @@ export const BossesPage: React.FC = () => {
                 <span className="text-[11px] font-mono-num text-[var(--text-muted)]">{group.items.length} battles</span>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              <div className="space-y-2.5">
                 {group.items.map((item) => {
                   const boss = item.matchedBoss;
                   const beaten = boss ? tracker.bossesBeaten.includes(boss.id) : false;
                   const isNext = item.idx === nextUnbeatenIdx;
+                  const isOpen = expandedOrderIdx === item.idx && Boolean(boss);
                   return (
-                    <div
-                      key={item.idx}
-                      id={`order-${item.idx}`}
-                      className={cn(
-                        'surface rounded-xl p-3.5 flex items-center justify-between gap-2 transition',
-                        beaten && 'border-emerald-500/45 bg-emerald-500/5',
-                        isNext && 'ring-2 ring-[var(--accent)]/60',
-                      )}
-                    >
-                      <div className="min-w-0 space-y-0.5">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          {boss ? (
-                            <Link to={`/bosses/${boss.id}`} className="font-bold text-sm text-[var(--text-primary)] hover:text-[var(--accent)] truncate">
-                              {item.name}
-                            </Link>
-                          ) : (
-                            <span className="font-bold text-sm text-[var(--text-primary)] truncate">{item.name}</span>
-                          )}
-                          {item.optional && (
-                            <span className="px-1.5 py-0.5 rounded bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] text-[9px] font-bold uppercase text-[var(--text-muted)]">
-                              Optional
-                            </span>
-                          )}
-                          {isNext && (
-                            <span className="px-1.5 py-0.5 rounded bg-[var(--accent-soft)] text-[var(--accent)] text-[9px] font-bold uppercase">
-                              Next
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-[11px] text-[var(--text-muted)] truncate">
-                          {item.location}
-                          {boss ? ` · ${boss.team.length} mons` : ''}
-                        </div>
+                    <div key={item.idx} id={`order-${item.idx}`} className="space-y-2">
+                      <div
+                        className={cn(
+                          'surface rounded-xl p-3.5 flex items-center justify-between gap-2 transition',
+                          beaten && 'border-emerald-500/45 bg-emerald-500/5',
+                          isNext && !isOpen && 'ring-2 ring-[var(--accent)]/60',
+                          isOpen && 'border-[var(--accent)]',
+                        )}
+                      >
+                        {boss ? (
+                          <button
+                            type="button"
+                            onClick={() => setExpandedOrderIdx((cur) => (cur === item.idx ? null : item.idx))}
+                            aria-expanded={isOpen}
+                            className="flex items-center justify-between gap-3 flex-1 min-w-0 text-left cursor-pointer"
+                          >
+                            <div className="min-w-0 space-y-0.5">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className={cn('font-bold text-sm truncate', isOpen ? 'text-[var(--accent)]' : 'text-[var(--text-primary)]')}>
+                                  {item.name}
+                                </span>
+                                {item.optional && (
+                                  <span className="px-1.5 py-0.5 rounded bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] text-[9px] font-bold uppercase text-[var(--text-muted)]">
+                                    Optional
+                                  </span>
+                                )}
+                                {isNext && (
+                                  <span className="px-1.5 py-0.5 rounded bg-[var(--accent-soft)] text-[var(--accent)] text-[9px] font-bold uppercase">
+                                    Next
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[11px] text-[var(--text-muted)] truncate">
+                                {item.location} · {boss.team.length} mons
+                                {boss.battleEffect ? ` · ${boss.battleEffect}` : ''}
+                              </div>
+                            </div>
+                            <ChevronDown className={cn('w-4 h-4 text-[var(--text-muted)] shrink-0 transition-transform', isOpen && 'rotate-180 text-[var(--accent)]')} />
+                          </button>
+                        ) : (
+                          <div className="min-w-0 flex-1 space-y-0.5">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="font-bold text-sm text-[var(--text-primary)] truncate">{item.name}</span>
+                              {item.optional && (
+                                <span className="px-1.5 py-0.5 rounded bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] text-[9px] font-bold uppercase text-[var(--text-muted)]">
+                                  Optional
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[11px] text-[var(--text-muted)] truncate">{item.location}</div>
+                          </div>
+                        )}
+                        {boss && (
+                          <button
+                            type="button"
+                            onClick={() => toggleBossBeaten(boss.id)}
+                            aria-label={`Mark ${item.name} beaten`}
+                            className={cn(
+                              'p-1.5 rounded-lg border shrink-0 cursor-pointer transition',
+                              beaten
+                                ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border-emerald-500/40'
+                                : 'bg-[var(--bg-surface-2)] text-[var(--text-muted)] border-[var(--border-subtle)] hover:text-[var(--text-primary)]',
+                            )}
+                          >
+                            <CheckCircle2 className="w-4 h-4" />
+                          </button>
+                        )}
                       </div>
-                      {boss && (
-                        <button
-                          type="button"
-                          onClick={() => toggleBossBeaten(boss.id)}
-                          aria-label={`Mark ${item.name} beaten`}
-                          className={cn(
-                            'p-1.5 rounded-lg border shrink-0 cursor-pointer transition',
-                            beaten
-                              ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border-emerald-500/40'
-                              : 'bg-[var(--bg-surface-2)] text-[var(--text-muted)] border-[var(--border-subtle)] hover:text-[var(--text-primary)]',
-                          )}
-                        >
-                          <CheckCircle2 className="w-4 h-4" />
-                        </button>
+                      {isOpen && boss && (
+                        <div className="pl-2 sm:pl-4">
+                          <BossTeamCard boss={boss} expanded />
+                        </div>
                       )}
                     </div>
                   );

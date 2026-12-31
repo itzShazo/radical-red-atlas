@@ -10,7 +10,7 @@ import type {
   WildEncounter,
 } from '../types';
 
-import { matchesLocation } from './utils';
+import { compareLocations, matchesLocation } from './utils';
 
 const BASE = import.meta.env.BASE_URL;
 
@@ -216,7 +216,7 @@ export function getCrossRefs(data: AtlasDataset): CrossRefs {
         tutorCount,
       };
     })
-    .sort((a, b) => a.name.localeCompare(b.name));
+    .sort((a, b) => compareLocations(a.name, b.name));
 
   const refs: CrossRefs = {
     encountersBySpecies,

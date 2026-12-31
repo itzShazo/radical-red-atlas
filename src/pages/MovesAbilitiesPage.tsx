@@ -3,15 +3,15 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Search } from 'lucide-react';
 import { useAtlas } from '../context/AtlasContext';
 import { getCrossRefs } from '../lib/data';
-import { cn, formatMovePower, formatPriority, normalizeText } from '../lib/utils';
+import { formatMovePower, formatPriority, normalizeText } from '../lib/utils';
 import { PokemonSprite, RestrictedBadge, SpoilerGate, SplitBadge, TypeBadge } from '../components/ui';
 
 const MOVES_PAGE = 120;
 
-export const MovesAbilitiesPage: React.FC = () => {
+export const MovesAbilitiesPage: React.FC<{ view?: 'moves' | 'abilities' }> = ({ view }) => {
   const { data, mode } = useAtlas();
-  const [params, setParams] = useSearchParams();
-  const tab: 'moves' | 'abilities' = params.get('tab') === 'abilities' ? 'abilities' : 'moves';
+  const [params] = useSearchParams();
+  const tab: 'moves' | 'abilities' = view ?? (params.get('tab') === 'abilities' ? 'abilities' : 'moves');
   const [query, setQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState<number | 'all'>('all');
   const [splitFilter, setSplitFilter] = useState<number | 'all'>('all');
@@ -20,15 +20,6 @@ export const MovesAbilitiesPage: React.FC = () => {
 
   if (!data) return null;
   const q = normalizeText(query);
-
-  const setTab = (t: 'moves' | 'abilities') => {
-    setLimit(MOVES_PAGE);
-    setParams((p) => {
-      const n = new URLSearchParams(p);
-      n.set('tab', t);
-      return n;
-    }, { replace: true });
-  };
 
   const moves = data.moves.filter((m) => {
     if (typeFilter !== 'all' && m.type !== typeFilter) return false;
@@ -61,28 +52,21 @@ export const MovesAbilitiesPage: React.FC = () => {
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">Moves &amp; Abilities</h1>
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
+            {tab === 'moves' ? 'Moves' : 'Abilities'}
+          </h1>
           <p className="text-sm text-[var(--text-secondary)]">
-            Click any move or ability to inspect every Pokémon learner/holder, TM location, boss usage, and Restricted/Hardcore status.
+            {tab === 'moves'
+              ? `${moves.length} of ${data.moves.length} Radical Red v4.1 moves — click any move for learners, TM/tutor locations & boss users.`
+              : `${abilities.length} of ${data.abilities.length} Radical Red v4.1 abilities — click any ability for holders, aliases, boss users & HC changes.`}
           </p>
         </div>
-        <div className="flex gap-1.5">
-          {(['moves', 'abilities'] as const).map((t) => (
-            <button
-              key={t}
-              type="button"
-              onClick={() => setTab(t)}
-              className={cn(
-                'px-3.5 py-1.5 rounded-lg text-xs font-semibold border capitalize cursor-pointer',
-                tab === t
-                  ? 'bg-[var(--accent)] text-white border-[var(--accent)]'
-                  : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] border-[var(--border-subtle)]',
-              )}
-            >
-              {t === 'moves' ? `Moves (${moves.length})` : `Abilities (${abilities.length})`}
-            </button>
-          ))}
-        </div>
+        <Link
+          to={tab === 'moves' ? '/abilities' : '/moves'}
+          className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-[var(--bg-surface)] text-[var(--text-secondary)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] transition"
+        >
+          {tab === 'moves' ? `Browse Abilities (${data.abilities.length}) →` : `Browse Moves (${data.moves.length}) →`}
+        </Link>
       </div>
 
       <div className="surface rounded-xl p-4 flex flex-wrap items-center gap-3">
@@ -267,7 +251,7 @@ export const MoveDetailPage: React.FC = () => {
   return (
     <div className="space-y-5">
       <Link to="/moves" className="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--text-muted)] hover:text-[var(--accent)]">
-        <ArrowLeft className="w-4 h-4" /> Back to Moves &amp; Abilities
+        <ArrowLeft className="w-4 h-4" /> Back to Moves
       </Link>
 
       <section className="surface rounded-2xl p-6 space-y-3">
@@ -397,7 +381,7 @@ export const AbilityDetailPage: React.FC = () => {
     return (
       <div className="surface rounded-2xl p-10 text-center space-y-3">
         <p className="text-[var(--text-muted)]">Ability not found.</p>
-        <Link to="/moves?tab=abilities" className="text-sm font-semibold text-[var(--accent)] hover:underline">← Back to Abilities</Link>
+        <Link to="/abilities" className="text-sm font-semibold text-[var(--accent)] hover:underline">← Back to Abilities</Link>
       </div>
     );
   }
@@ -409,7 +393,7 @@ export const AbilityDetailPage: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      <Link to="/moves?tab=abilities" className="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--text-muted)] hover:text-[var(--accent)]">
+      <Link to="/abilities" className="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--text-muted)] hover:text-[var(--accent)]">
         <ArrowLeft className="w-4 h-4" /> Back to Abilities
       </Link>
 

@@ -1,9 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, Check, CheckCircle2, Copy, MapPin, Moon, Search, Star, Sun } from 'lucide-react';
+import { ArrowLeft, Check, CheckCircle2, ChevronDown, Copy, MapPin, Moon, Search, Star, Sun } from 'lucide-react';
 import { useAtlas, type EncounterStatus } from '../context/AtlasContext';
 import { getCrossRefs } from '../lib/data';
-import { cn, matchesLocation, normalizeText, slugRoute, unslugRoute } from '../lib/utils';
+import { cn, compareLocations, matchesLocation, normalizeText, slugRoute, unslugRoute } from '../lib/utils';
 import { ItemSprite, PokemonSprite } from '../components/ui';
 
 type LocTab = 'areas' | 'raids' | 'special' | 'mystery' | 'unobtainables';
@@ -15,7 +15,8 @@ export const LocationsPage: React.FC = () => {
   const [query, setQuery] = useState('');
   const [timeFilter, setTimeFilter] = useState<'All' | 'Day' | 'Night'>('All');
   const [methodFilter, setMethodFilter] = useState<string>('All');
-  const [expandedDrops, setExpandedDrops] = useState<Set<number>>(() => new Set());
+  const [expandedDrops, setExpandedDrops] = useState<Set<string>>(() => new Set());
+  const [openRaidLocs, setOpenRaidLocs] = useState<Set<string>>(() => new Set());
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
 
   useEffect(() => {
@@ -28,11 +29,20 @@ export const LocationsPage: React.FC = () => {
 
   if (!data || !refs) return null;
 
-  const toggleDrops = (idx: number) => {
+  const toggleDrops = (key: string) => {
     setExpandedDrops((prev) => {
       const n = new Set(prev);
-      if (n.has(idx)) n.delete(idx);
-      else n.add(idx);
+      if (n.has(key)) n.delete(key);
+      else n.add(key);
+      return n;
+    });
+  };
+
+  const toggleRaidLoc = (loc: string) => {
+    setOpenRaidLocs((prev) => {
+      const n = new Set(prev);
+      if (n.has(loc)) n.delete(loc);
+      else n.add(loc);
       return n;
     });
   };
@@ -205,7 +215,8 @@ export const LocationsPage: React.FC = () => {
               <tbody className="divide-y divide-[var(--border-subtle)]">
                 {visibleEncs.map((e, i) => {
                   const sp = e.speciesId != null ? data.speciesById[e.speciesId] : undefined;
-                  const showAll = expandedDrops.has(i);
+                  const dropKey = `detail-${i}`;
+                  const showAll = expandedDrops.has(dropKey);
                   const drops = e.drops ?? [];
                   const visibleDrops = showAll ? drops : drops.slice(0, 6);
                   return (
@@ -241,7 +252,7 @@ export const LocationsPage: React.FC = () => {
                             {drops.length > 6 && (
                               <button
                                 type="button"
-                                onClick={() => toggleDrops(i)}
+                                onClick={() => toggleDrops(dropKey)}
                                 className="text-[10px] font-semibold text-[var(--accent)] hover:underline cursor-pointer"
                               >
                                 {showAll ? 'Show less' : `+${drops.length - 6} more`}
@@ -450,61 +461,131 @@ export const LocationsPage: React.FC = () => {
         )
       )}
 
-      {tab === 'raids' && (
-        filteredRaids.length === 0 ? (
-          <div className="surface rounded-xl py-12 text-center text-sm text-[var(--text-muted)]">No matching Raid Dens found.</div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-            {filteredRaids.map((e, i) => {
-              const sp = e.speciesId != null ? data.speciesById[e.speciesId] : undefined;
-              const drops = e.drops ?? [];
-              const showAll = expandedDrops.has(i);
-              const visibleDrops = showAll ? drops : drops.slice(0, 6);
+      {tab === 'raids' && (() => {
+        const grouped = new Map<string, typeof filteredRaids>();
+        for (const enc of filteredRaids) {
+          const arr = grouped.get(enc.location) ?? [];
+          arr.push(enc);
+          grouped.set(enc.location, arr);
+        }
+        const sortedLocs = Array.from(grouped.entries()).sort(([a], [b]) => compareLocations(a, b));
+        if (sortedLocs.length === 0) {
+          return <div className="surface rounded-xl py-12 text-center text-sm text-[var(--text-muted)]">No matching Raid Dens found.</div>;
+        }
+        return (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-2 text-xs text-[var(--text-muted)]">
+              <span>{sortedLocs.length} raid den locations ({filteredRaids.length} encounters) — ordered by game progression</span>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setOpenRaidLocs(new Set(sortedLocs.map(([loc]) => loc)))}
+                  className="font-semibold text-[var(--accent)] hover:underline cursor-pointer"
+                >
+                  Expand All
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setOpenRaidLocs(new Set())}
+                  className="font-semibold text-[var(--text-secondary)] hover:underline cursor-pointer"
+                >
+                  Collapse All
+                </button>
+              </div>
+            </div>
+            {sortedLocs.map(([locName, entries]) => {
+              const isOpen = Boolean(q) || openRaidLocs.has(locName);
+              const starsList = Array.from(new Set(entries.map((x) => x.stars || '★')));
               return (
-                <div key={i} className="surface rounded-xl p-4 space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <Link to={`/locations/${slugRoute(e.location)}`} className="text-xs font-bold text-[var(--accent)] hover:underline">
-                      {e.location}
-                    </Link>
-                    <span className="text-xs font-bold text-amber-500 flex items-center gap-0.5">
-                      <Star className="w-3 h-3 fill-amber-500" /> {e.stars || '★'}
-                    </span>
-                  </div>
-                  {sp ? (
-                    <Link to={`/pokedex/${sp.id}`} className="flex items-center gap-2.5 font-bold text-sm hover:text-[var(--accent)]">
-                      <PokemonSprite species={sp} alt={e.pokemon} size={40} />
-                      {e.pokemon}
-                    </Link>
-                  ) : (
-                    <div className="flex items-center gap-2.5 font-bold text-sm">
-                      <PokemonSprite alt={e.pokemon} size={40} />
-                      {e.pokemon}
+                <section key={locName} className="surface rounded-2xl overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => toggleRaidLoc(locName)}
+                    aria-expanded={isOpen}
+                    className="w-full px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[var(--bg-surface-2)]/60 transition cursor-pointer"
+                  >
+                    <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+                      <span className="font-bold text-sm sm:text-base text-[var(--text-primary)]">{locName}</span>
+                      <span className="inline-flex items-center gap-1 text-xs font-bold text-amber-500">
+                        <Star className="w-3.5 h-3.5 fill-amber-500" /> {starsList.join(' / ')}
+                      </span>
+                      <span className="font-mono-num text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] text-[var(--text-muted)]">
+                        {entries.length} Pokémon
+                      </span>
                     </div>
-                  )}
-                  {drops.length > 0 && (
-                    <div className="flex flex-wrap gap-1 pt-1 items-center">
-                      {visibleDrops.map((d, di) => (
-                        <span key={`${d.item}-${d.rate}-${di}`} className="px-1.5 py-0.5 rounded bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] text-[10px] text-[var(--text-secondary)]">
-                          {d.item} {d.rate}
-                        </span>
-                      ))}
-                      {drops.length > 6 && (
-                        <button
-                          type="button"
-                          onClick={() => toggleDrops(i)}
-                          className="text-[10px] font-semibold text-[var(--accent)] hover:underline cursor-pointer"
+                    <div className="flex items-center gap-3 shrink-0">
+                      <span className="hidden sm:flex items-center -space-x-1">
+                        {entries.slice(0, 4).map((ent, idx) => {
+                          const sp = ent.speciesId != null ? data.speciesById[ent.speciesId] : undefined;
+                          return <PokemonSprite key={`${locName}-pv-${idx}`} species={sp} alt={ent.pokemon} size={28} />;
+                        })}
+                      </span>
+                      <ChevronDown className={cn('w-4 h-4 text-[var(--text-muted)] transition-transform', isOpen && 'rotate-180')} />
+                    </div>
+                  </button>
+                  {isOpen && (
+                    <div className="p-4 pt-2 border-t border-[var(--border-subtle)] space-y-3">
+                      <div className="flex items-center justify-end">
+                        <Link
+                          to={`/locations/${slugRoute(locName)}`}
+                          className="text-xs font-semibold text-[var(--accent)] hover:underline"
                         >
-                          {showAll ? 'Less' : `+${drops.length - 6} more`}
-                        </button>
-                      )}
+                          Open full {locName} page →
+                        </Link>
+                      </div>
+                      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                        {entries.map((e, i) => {
+                          const sp = e.speciesId != null ? data.speciesById[e.speciesId] : undefined;
+                          const drops = e.drops ?? [];
+                          const dropKey = `${locName}-${i}`;
+                          const showAll = expandedDrops.has(dropKey);
+                          const visibleDrops = showAll ? drops : drops.slice(0, 6);
+                          return (
+                            <div key={dropKey} className="surface-2 rounded-xl p-3.5 space-y-2.5">
+                              <div className="flex items-center justify-between gap-2">
+                                {sp ? (
+                                  <Link to={`/pokedex/${sp.id}`} className="flex items-center gap-2.5 font-bold text-sm hover:text-[var(--accent)] min-w-0">
+                                    <PokemonSprite species={sp} alt={e.pokemon} size={40} />
+                                    <span className="truncate">{e.pokemon}</span>
+                                  </Link>
+                                ) : (
+                                  <div className="flex items-center gap-2.5 font-bold text-sm min-w-0">
+                                    <PokemonSprite alt={e.pokemon} size={40} />
+                                    <span className="truncate">{e.pokemon}</span>
+                                  </div>
+                                )}
+                                <span className="text-xs font-bold text-amber-500 shrink-0">{e.stars || '★'}</span>
+                              </div>
+                              {drops.length > 0 && (
+                                <div className="flex flex-wrap gap-1 pt-1 items-center">
+                                  {visibleDrops.map((d, di) => (
+                                    <span key={`${d.item}-${d.rate}-${di}`} className="px-1.5 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[10px] text-[var(--text-secondary)]">
+                                      {d.item} {d.rate}
+                                    </span>
+                                  ))}
+                                  {drops.length > 6 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => toggleDrops(dropKey)}
+                                      className="text-[10px] font-semibold text-[var(--accent)] hover:underline cursor-pointer"
+                                    >
+                                      {showAll ? 'Less' : `+${drops.length - 6} more`}
+                                    </button>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
                     </div>
                   )}
-                </div>
+                </section>
               );
             })}
           </div>
-        )
-      )}
+        );
+      })()}
 
       {tab === 'special' && (
         filteredSpecial.length === 0 ? (

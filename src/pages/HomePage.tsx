@@ -73,11 +73,19 @@ export const HomePage: React.FC = () => {
     },
     {
       to: '/moves',
-      title: 'Moves & Abilities',
+      title: 'Moves',
       icon: Zap,
-      stat: `${data.moves.length} moves · ${data.abilities.length} abilities`,
-      desc: 'Reverse-lookup learners, boss users, TM locations & HC/Restricted bans.',
+      stat: `${data.moves.length} moves`,
+      desc: 'Power, accuracy, PP, TM/tutor locations, learners & HC/Restricted bans.',
       accent: 'text-sky-500',
+    },
+    {
+      to: '/abilities',
+      title: 'Abilities',
+      icon: BookOpen,
+      stat: `${data.abilities.length} abilities`,
+      desc: 'Descriptions, equivalent aliases, Pokémon holders, boss users & HC changes.',
+      accent: 'text-cyan-500',
     },
     {
       to: '/eggs',
