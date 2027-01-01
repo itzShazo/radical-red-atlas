@@ -104,6 +104,75 @@ function getDamageBarColor(res: MoveCalcResult): string {
   return 'bg-emerald-500';
 }
 
+interface NumericInputProps {
+  value: number;
+  min: number;
+  max: number;
+  onCommit: (next: number) => void;
+  className?: string;
+  title?: string;
+}
+
+const NumericInput: React.FC<NumericInputProps> = ({ value, min, max, onCommit, className, title }) => {
+  const [draft, setDraft] = useState<string | null>(null);
+  const prevRef = React.useRef<number>(value);
+
+  const clamp = (n: number) => Math.max(min, Math.min(max, Math.round(n)));
+
+  const handleFocus = () => {
+    prevRef.current = value;
+    setDraft(String(value));
+  };
+
+  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const raw = e.target.value;
+    setDraft(raw);
+    const trimmed = raw.trim();
+    if (trimmed === '') return;
+    if (/^-?\d+$/.test(trimmed)) {
+      const parsed = Number(trimmed);
+      if (Number.isFinite(parsed) && parsed >= min && parsed <= max) {
+        onCommit(parsed);
+      }
+    }
+  };
+
+  const handleBlur = () => {
+    const trimmed = (draft ?? '').trim();
+    if (trimmed === '' || !Number.isFinite(Number(trimmed))) {
+      onCommit(prevRef.current);
+    } else {
+      onCommit(clamp(Number(trimmed)));
+    }
+    setDraft(null);
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter') {
+      e.currentTarget.blur();
+    } else if (e.key === 'Escape') {
+      onCommit(prevRef.current);
+      setDraft(null);
+      e.currentTarget.blur();
+    }
+  };
+
+  return (
+    <input
+      type="number"
+      min={min}
+      max={max}
+      value={draft !== null ? draft : value}
+      onFocus={handleFocus}
+      onChange={handleChange}
+      onBlur={handleBlur}
+      onKeyDown={handleKeyDown}
+      className={className}
+      title={title}
+    />
+  );
+};
+
 export const CalcPage: React.FC = () => {
   const { bossId } = useParams<{ bossId?: string }>();
   const navigate = useNavigate();
@@ -956,12 +1025,12 @@ export const CalcPage: React.FC = () => {
                   <div className="grid grid-cols-3 gap-2 text-xs">
                     <label className="space-y-0.5">
                       <span className="text-[10px] font-semibold text-[var(--text-muted)]">Level</span>
-                      <input
-                        type="number"
+                      <NumericInput
+                        key={`lvl-${playerMon.id}`}
                         min={1}
                         max={100}
                         value={playerMon.level}
-                        onChange={(e) => updatePlayerMon({ level: Math.max(1, Math.min(100, Number(e.target.value) || 1)) })}
+                        onCommit={(level) => updatePlayerMon({ level })}
                         className="w-full px-2 py-1 rounded-lg font-mono-num bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] text-[var(--text-primary)]"
                       />
                     </label>
@@ -977,12 +1046,12 @@ export const CalcPage: React.FC = () => {
                     </label>
                     <label className="space-y-0.5">
                       <span className="text-[10px] font-semibold text-[var(--text-muted)]">HP %</span>
-                      <input
-                        type="number"
+                      <NumericInput
+                        key={`hp-${playerMon.id}`}
                         min={1}
                         max={100}
                         value={playerMon.curHpPct ?? 100}
-                        onChange={(e) => updatePlayerMon({ curHpPct: Math.max(1, Math.min(100, Number(e.target.value) || 100)) })}
+                        onCommit={(curHpPct) => updatePlayerMon({ curHpPct })}
                         className="w-full px-2 py-1 rounded-lg font-mono-num bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] text-[var(--text-primary)]"
                       />
                     </label>
@@ -1081,24 +1150,24 @@ export const CalcPage: React.FC = () => {
                             {STAT_KEYS.map(({ key, label }) => (
                               <div key={key} className="space-y-0.5 text-center">
                                 <span className="block text-[9px] text-[var(--text-muted)]">{label}</span>
-                                <input
-                                  type="number"
+                                <NumericInput
+                                  key={`ev-${playerMon.id}-${key}`}
                                   min={0}
                                   max={252}
                                   value={playerMon.evs[key]}
-                                  onChange={(e) =>
-                                    updatePlayerMon({ evs: { ...playerMon.evs, [key]: Math.max(0, Math.min(252, Number(e.target.value) || 0)) } })
+                                  onCommit={(val) =>
+                                    updatePlayerMon({ evs: { ...playerMon.evs, [key]: val } })
                                   }
                                   className="w-full px-0.5 py-0.5 rounded text-[10px] font-mono-num bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-center"
                                   title="EV"
                                 />
-                                <input
-                                  type="number"
+                                <NumericInput
+                                  key={`iv-${playerMon.id}-${key}`}
                                   min={0}
                                   max={31}
                                   value={playerMon.ivs[key]}
-                                  onChange={(e) =>
-                                    updatePlayerMon({ ivs: { ...playerMon.ivs, [key]: Math.max(0, Math.min(31, Number(e.target.value) || 0)) } })
+                                  onCommit={(val) =>
+                                    updatePlayerMon({ ivs: { ...playerMon.ivs, [key]: val } })
                                   }
                                   className="w-full px-0.5 py-0.5 rounded text-[10px] font-mono-num bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-center text-[var(--text-muted)]"
                                   title="IV"
@@ -1374,12 +1443,12 @@ export const CalcPage: React.FC = () => {
                 <div className="grid grid-cols-2 gap-1.5 text-[11px]">
                   <label className="space-y-0.5">
                     <span className="text-[10px] text-[var(--text-muted)]">Boss HP%</span>
-                    <input
-                      type="number"
+                    <NumericInput
+                      key={`bhp-${selectedBoss.id}-${safeBossIdx}`}
                       min={1}
                       max={100}
                       value={bossMon.curHpPct ?? 100}
-                      onChange={(e) => updateBossOverride(safeBossIdx, { curHpPct: Math.max(1, Math.min(100, Number(e.target.value) || 100)) })}
+                      onCommit={(curHpPct) => updateBossOverride(safeBossIdx, { curHpPct })}
                       className="w-full px-2 py-0.5 rounded font-mono-num bg-[var(--bg-surface-2)] border border-[var(--border-subtle)]"
                     />
                   </label>
