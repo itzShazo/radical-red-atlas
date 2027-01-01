@@ -20,6 +20,7 @@ const NATURES_MAP: Record<string, string> = Object.fromEntries(NATURES.map((n) =
 const COUNTER_MOVES = new Set(['mirror coat', 'counter', 'metal burst', 'comeuppance', 'bide']);
 
 export interface FieldState {
+  gameType?: 'Singles' | 'Doubles';
   weather: '' | 'Sun' | 'Rain' | 'Sand' | 'Snow';
   terrain: '' | 'Electric' | 'Grassy' | 'Misty' | 'Psychic';
   isTrickRoom: boolean;
@@ -32,6 +33,8 @@ export interface FieldState {
   playerSpikes: 0 | 1 | 2 | 3;
   playerTSpikes: 0 | 1 | 2;
   playerWebs: boolean;
+  playerFriendGuard?: boolean;
+  playerHelpingHand?: boolean;
   bossReflect: boolean;
   bossLightScreen: boolean;
   bossAuroraVeil: boolean;
@@ -40,6 +43,8 @@ export interface FieldState {
   bossSpikes: 0 | 1 | 2 | 3;
   bossTSpikes: 0 | 1 | 2;
   bossWebs: boolean;
+  bossFriendGuard?: boolean;
+  bossHelpingHand?: boolean;
   bossIsLastMon: boolean;
   isTurnOne: boolean;
   playerLastMoveWasStatus: boolean;
@@ -47,6 +52,7 @@ export interface FieldState {
 }
 
 export const DEFAULT_FIELD: FieldState = {
+  gameType: 'Singles',
   weather: '',
   terrain: '',
   isTrickRoom: false,
@@ -59,6 +65,8 @@ export const DEFAULT_FIELD: FieldState = {
   playerSpikes: 0,
   playerTSpikes: 0,
   playerWebs: false,
+  playerFriendGuard: false,
+  playerHelpingHand: false,
   bossReflect: false,
   bossLightScreen: false,
   bossAuroraVeil: false,
@@ -67,6 +75,8 @@ export const DEFAULT_FIELD: FieldState = {
   bossSpikes: 0,
   bossTSpikes: 0,
   bossWebs: false,
+  bossFriendGuard: false,
+  bossHelpingHand: false,
   bossIsLastMon: false,
   isTurnOne: true,
   playerLastMoveWasStatus: false,
@@ -105,6 +115,8 @@ export interface MoveCalcResult {
   desc: string;
   isImmune: boolean;
   immunityReason?: string;
+  isSpread?: boolean;
+  hitsAlly?: boolean;
 }
 
 // Lowercase lookup maps for @smogon/calc
@@ -679,15 +691,24 @@ export function calcSingleMove(
   fieldState: FieldState,
   attackerSide: 'player' | 'boss',
   minGrind = true,
+  opts?: { isHelpingHand?: boolean; isFriendGuard?: boolean },
 ): MoveCalcResult {
   const atkBuilt = buildSmogonPokemon(attacker, data, minGrind);
   const defBuilt = buildSmogonPokemon(defender, data, minGrind);
   const mvBuilt = buildSmogonMove(moveName, data, atkBuilt.types, atkBuilt.customAbility);
 
+  const mvTarget = mvBuilt.move.target;
+  const isSpread = mvBuilt.category !== 'Status' && (mvTarget === 'allAdjacent' || mvTarget === 'allAdjacentFoes');
+  const hitsAlly = mvBuilt.category !== 'Status' && mvTarget === 'allAdjacent';
+
   const defMaxHp = defBuilt.pokemon.maxHP();
   const defCurHp = Math.max(1, Math.round((defMaxHp * (defender.curHpPct ?? 100)) / 100));
 
+  const isHelpingHand = opts?.isHelpingHand ?? (attackerSide === 'player' ? fieldState.playerHelpingHand : fieldState.bossHelpingHand) ?? false;
+  const isFriendGuard = opts?.isFriendGuard ?? (attackerSide === 'player' ? fieldState.bossFriendGuard : fieldState.playerFriendGuard) ?? false;
+
   const field = new Field({
+    gameType: fieldState.gameType === 'Doubles' ? 'Doubles' : 'Singles',
     weather: fieldState.weather || undefined,
     terrain: fieldState.terrain || undefined,
     isGravity: fieldState.isGravity,
@@ -696,6 +717,7 @@ export function calcSingleMove(
       isLightScreen: attackerSide === 'player' ? fieldState.playerLightScreen : fieldState.bossLightScreen,
       isAuroraVeil: attackerSide === 'player' ? fieldState.playerAuroraVeil : fieldState.bossAuroraVeil,
       isTailwind: attackerSide === 'player' ? fieldState.playerTailwind : fieldState.bossTailwind,
+      isHelpingHand,
     }),
     defenderSide: new Side({
       isReflect: attackerSide === 'player' ? fieldState.bossReflect : fieldState.playerReflect,
@@ -704,6 +726,7 @@ export function calcSingleMove(
       isTailwind: attackerSide === 'player' ? fieldState.bossTailwind : fieldState.playerTailwind,
       isSR: attackerSide === 'player' ? fieldState.bossSR : fieldState.playerSR,
       spikes: attackerSide === 'player' ? fieldState.bossSpikes : fieldState.playerSpikes,
+      isFriendGuard,
     }),
   });
 
@@ -736,6 +759,8 @@ export function calcSingleMove(
       koText: 'Status',
       desc: `${mvBuilt.displayName} (Status move)`,
       isImmune: false,
+      isSpread: false,
+      hitsAlly: false,
     };
   }
 
@@ -968,6 +993,8 @@ export function calcSingleMove(
       desc,
       isImmune: maxDmg === 0,
       immunityReason: maxDmg === 0 ? '0 damage' : undefined,
+      isSpread,
+      hitsAlly,
     };
   }
 
@@ -1000,5 +1027,7 @@ export function calcSingleMove(
     desc: `${mvBuilt.displayName} does not affect ${defender.speciesName} (${immunityReason}).`,
     isImmune: true,
     immunityReason,
+    isSpread,
+    hitsAlly,
   };
 }

@@ -50,6 +50,7 @@ import { analyzeMatchup, type ScoredMove } from '../lib/rrAi';
 import { cn, getModeLabel, normalizeText } from '../lib/utils';
 import { ItemSprite, ModePill, PokemonSprite, SplitBadge, TypeBadge } from '../components/ui';
 import { AbilityPicker, MegaToggleBar, MovePicker } from '../components/SetEditorDropdowns';
+import { DoublesCalcView } from '../components/DoublesCalcView';
 
 const SAMPLE_PASTE = `Psyduck @ Mystic Water
 Ability: Cloud Nine
@@ -208,7 +209,9 @@ export const CalcPage: React.FC = () => {
   const [copiedPaste, setCopiedPaste] = useState(false);
 
   const [activePlayerIdx, setActivePlayerIdx] = useState(0);
+  const [playerSlot2Idx, setPlayerSlot2Idx] = useState(1);
   const [activeBossIdx, setActiveBossIdx] = useState(0);
+  const [bossSlot2Idx, setBossSlot2Idx] = useState(1);
   const [bossOverrides, setBossOverrides] = useState<Record<number, Partial<CalcMonSet>>>({});
   const [playerBaseAbilities, setPlayerBaseAbilities] = useState<Record<string, string>>({});
   const [expandedMove, setExpandedMove] = useState<string | null>(null);
@@ -221,6 +224,7 @@ export const CalcPage: React.FC = () => {
   if (selectedBoss?.id !== lastBossId) {
     setLastBossId(selectedBoss?.id);
     setActiveBossIdx(0);
+    setBossSlot2Idx(1);
     setBossOverrides({});
     setExpandedMove(null);
     setHcSwitchCounter(0);
@@ -315,9 +319,9 @@ export const CalcPage: React.FC = () => {
   const isBossSpoilerHidden =
     hideSpoilers && selectedBoss.spoiler && !revealedSpoilers.has(selectedBoss.id);
 
-  const updatePlayerMon = (patch: Partial<CalcMonSet>) => {
+  const updatePlayerMonAt = (idx: number, patch: Partial<CalcMonSet>) => {
     const baseList = tracker.calcTeam.length > 0 ? [...tracker.calcTeam] : [...effectiveTeam];
-    const current = baseList[safePlayerIdx];
+    const current = baseList[idx];
     if (!current) return;
     const nextMon = { ...current, ...patch };
     if (patch.speciesName !== undefined) {
@@ -327,8 +331,12 @@ export const CalcPage: React.FC = () => {
         nextMon.speciesName = sp.displayName;
       }
     }
-    baseList[safePlayerIdx] = nextMon;
+    baseList[idx] = nextMon;
     setCalcTeam(baseList);
+  };
+
+  const updatePlayerMon = (patch: Partial<CalcMonSet>) => {
+    updatePlayerMonAt(safePlayerIdx, patch);
   };
 
   const updatePlayerMove = (slot: number, value: string) => {
@@ -663,6 +671,30 @@ export const CalcPage: React.FC = () => {
           <div className="inline-flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5 text-xs font-semibold">
             <button
               type="button"
+              onClick={() => setField((f) => ({ ...f, gameType: 'Singles' }))}
+              className={cn(
+                'inline-flex items-center gap-1 px-2.5 py-1 rounded-md cursor-pointer transition',
+                field.gameType !== 'Doubles' ? 'bg-slate-800 dark:bg-slate-200 text-white dark:text-slate-900' : 'text-[var(--text-secondary)]',
+              )}
+              title="1v1 Singles mechanics & AI"
+            >
+              Singles
+            </button>
+            <button
+              type="button"
+              onClick={() => setField((f) => ({ ...f, gameType: 'Doubles' }))}
+              className={cn(
+                'inline-flex items-center gap-1 px-2.5 py-1 rounded-md cursor-pointer transition',
+                field.gameType === 'Doubles' ? 'bg-indigo-600 text-white' : 'text-[var(--text-secondary)]',
+              )}
+              title="2v2 Doubles mechanics (0.75× spread moves, Helping Hand, Friend Guard) & RR v4.1 Doubles AI"
+            >
+              <Users className="w-3.5 h-3.5" /> Doubles
+            </button>
+          </div>
+          <div className="inline-flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5 text-xs font-semibold">
+            <button
+              type="button"
               onClick={() => setView('matchup')}
               className={cn(
                 'inline-flex items-center gap-1 px-2.5 py-1 rounded-md cursor-pointer transition',
@@ -910,6 +942,162 @@ export const CalcPage: React.FC = () => {
               })}
             </tbody>
           </table>
+        </div>
+      ) : field.gameType === 'Doubles' ? (
+        /* 2v2 DOUBLES MATCHUP & AI WORKSPACE */
+        <div className="space-y-4">
+          <div className="surface rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+            <div className="text-xs text-[var(--text-secondary)] flex items-center gap-2">
+              <Users className="w-4 h-4 text-indigo-500" />
+              <span><strong>Your Team ({effectiveTeam.length})</strong> · Click <em>Singles</em> to edit full movesets/EVs, or import a Poképaste here.</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setPasteMsg(null);
+                  setShowPasteModal(true);
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[var(--accent)] text-white cursor-pointer hover:opacity-90"
+              >
+                <ClipboardPaste className="w-3.5 h-3.5" /> Import
+              </button>
+              <button
+                type="button"
+                onClick={handleCopyTeam}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] cursor-pointer hover:border-[var(--accent)]"
+              >
+                {copiedPaste ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <ClipboardCopy className="w-3.5 h-3.5" />}
+                {copiedPaste ? 'Copied' : 'Export'}
+              </button>
+              <button
+                type="button"
+                onClick={addBlankMon}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] cursor-pointer hover:border-[var(--accent)]"
+                title="Add Pokémon"
+              >
+                <Plus className="w-3.5 h-3.5" /> Add
+              </button>
+            </div>
+          </div>
+
+          <DoublesCalcView
+            data={data}
+            playerTeam={effectiveTeam}
+            bossTeam={bossTeamSets}
+            p1Idx={safePlayerIdx}
+            p2Idx={playerSlot2Idx}
+            b1Idx={safeBossIdx}
+            b2Idx={bossSlot2Idx}
+            field={field}
+            minGrind={minGrind}
+            switchViewMode={switchViewMode}
+            onChangeSwitchViewMode={setSwitchViewMode}
+            onSelectP1={setActivePlayerIdx}
+            onSelectP2={setPlayerSlot2Idx}
+            onSelectB1={setActiveBossIdx}
+            onSelectB2={setBossSlot2Idx}
+            onUpdatePlayerMon={updatePlayerMonAt}
+            onUpdateBossOverride={updateBossOverride}
+            onBossFormSelect={handleBossMegaSelect}
+          />
+
+          {/* Shared Collapsible Field Conditions (Doubles) */}
+          <div className="surface rounded-2xl overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setShowField((v) => !v)}
+              className="w-full flex items-center justify-between px-4 py-2.5 text-xs font-bold text-[var(--text-primary)] cursor-pointer hover:bg-[var(--bg-surface-2)] transition"
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <Sliders className="w-3.5 h-3.5 text-[var(--accent)]" /> Field Conditions, Screens, Hazards &amp; Doubles Flags
+              </span>
+              <ChevronDown className={cn('w-4 h-4 text-[var(--text-muted)] transition', showField && 'rotate-180')} />
+            </button>
+            {showField && (
+              <div className="px-4 pb-4 pt-2 border-t border-[var(--border-subtle)] space-y-3 text-xs">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <label className="space-y-0.5">
+                    <span className="text-[10px] font-semibold text-[var(--text-muted)]">Weather</span>
+                    <select
+                      value={field.weather}
+                      onChange={(e) => setField((f) => ({ ...f, weather: e.target.value as FieldState['weather'] }))}
+                      className="w-full px-2 py-1 rounded-lg bg-[var(--bg-surface-2)] border border-[var(--border-subtle)]"
+                    >
+                      <option value="">None</option>
+                      <option value="Sun">Sun</option>
+                      <option value="Rain">Rain</option>
+                      <option value="Sand">Sand</option>
+                      <option value="Snow">Snow</option>
+                    </select>
+                  </label>
+                  <label className="space-y-0.5">
+                    <span className="text-[10px] font-semibold text-[var(--text-muted)]">Terrain</span>
+                    <select
+                      value={field.terrain}
+                      onChange={(e) => setField((f) => ({ ...f, terrain: e.target.value as FieldState['terrain'] }))}
+                      className="w-full px-2 py-1 rounded-lg bg-[var(--bg-surface-2)] border border-[var(--border-subtle)]"
+                    >
+                      <option value="">None</option>
+                      <option value="Electric">Electric</option>
+                      <option value="Grassy">Grassy</option>
+                      <option value="Misty">Misty</option>
+                      <option value="Psychic">Psychic</option>
+                    </select>
+                  </label>
+                  <label className="flex items-end pb-1 gap-1.5 text-[11px] cursor-pointer">
+                    <input type="checkbox" checked={field.isTrickRoom} onChange={(e) => setField((f) => ({ ...f, isTrickRoom: e.target.checked }))} />
+                    Trick Room
+                  </label>
+                  <label className="flex items-end pb-1 gap-1.5 text-[11px] cursor-pointer">
+                    <input type="checkbox" checked={field.isTurnOne} onChange={(e) => setField((f) => ({ ...f, isTurnOne: e.target.checked }))} />
+                    Turn 1 (Fake Out)
+                  </label>
+                </div>
+                <div className="grid grid-cols-2 gap-3 pt-1">
+                  <div className="space-y-1.5">
+                    <div className="text-[10px] font-bold uppercase text-[var(--text-muted)]">Your Side</div>
+                    <div className="flex flex-wrap gap-x-3 gap-y-1">
+                      {([
+                        ['playerReflect', 'Reflect'],
+                        ['playerLightScreen', 'Light Screen'],
+                        ['playerAuroraVeil', 'Aurora Veil'],
+                        ['playerTailwind', 'Tailwind'],
+                        ['playerFriendGuard', 'Friend Guard'],
+                        ['playerSR', 'Stealth Rock'],
+                        ['playerWebs', 'Sticky Web'],
+                      ] as const).map(([k, l]) => (
+                        <label key={k} className="inline-flex items-center gap-1 text-[11px] cursor-pointer">
+                          <input type="checkbox" checked={Boolean(field[k])} onChange={(e) => setField((f) => ({ ...f, [k]: e.target.checked }))} />
+                          {l}
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <div className="text-[10px] font-bold uppercase text-[var(--text-muted)]">Boss Side</div>
+                    <div className="flex flex-wrap gap-x-3 gap-y-1">
+                      {([
+                        ['bossReflect', 'Reflect'],
+                        ['bossLightScreen', 'Light Screen'],
+                        ['bossAuroraVeil', 'Aurora Veil'],
+                        ['bossTailwind', 'Tailwind'],
+                        ['bossFriendGuard', 'Friend Guard'],
+                        ['bossHelpingHand', 'Helping Hand'],
+                        ['bossSR', 'Stealth Rock'],
+                        ['bossWebs', 'Sticky Web'],
+                      ] as const).map(([k, l]) => (
+                        <label key={k} className="inline-flex items-center gap-1 text-[11px] cursor-pointer">
+                          <input type="checkbox" checked={Boolean(field[k])} onChange={(e) => setField((f) => ({ ...f, [k]: e.target.checked }))} />
+                          {l}
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       ) : (
         /* MAIN 3-COLUMN MATCHUP & AI WORKSPACE */
