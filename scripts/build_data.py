@@ -1563,11 +1563,19 @@ def main() -> None:
         abs_raw = v.get("abilities", [])
         abilities_out: list[dict[str, Any]] = []
         seen_a = set()
-        for i, ab in enumerate(abs_raw):
+        # In rr_pokedex data.js, slot order is [Hidden, Primary Normal, Secondary Normal]
+        slot_order = [1, 2, 0] if len(abs_raw) >= 3 else list(range(len(abs_raw)))
+        for slot in slot_order:
+            ab = abs_raw[slot]
             aid = int(ab[0]) if isinstance(ab, (list, tuple)) else int(ab)
-            if aid and aid not in seen_a and aid in raw_abilities:
-                seen_a.add(aid)
-                abilities_out.append({"id": aid, "hidden": i == 2})
+            avar = int(ab[1]) if isinstance(ab, (list, tuple)) and len(ab) > 1 else 0
+            if aid and (aid, avar) not in seen_a and aid in raw_abilities:
+                seen_a.add((aid, avar))
+                ab_entry: dict[str, Any] = {"id": aid, "hidden": slot == 0}
+                ab_names = raw_abilities[aid].get("names", [])
+                if avar and avar < len(ab_names) and clean_str(ab_names[avar]):
+                    ab_entry["name"] = ABILITY_DISPLAY_FIXES.get(clean_str(ab_names[avar]), clean_str(ab_names[avar]))
+                abilities_out.append(ab_entry)
         egs = []
         for eg in v.get("eggGroup", []):
             egn = raw_egg_groups.get(eg, "")

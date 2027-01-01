@@ -271,17 +271,18 @@ export const PokemonDetailPage: React.FC = () => {
           <section className="surface rounded-2xl p-5 space-y-3">
             <h2 className="text-base font-bold">Abilities</h2>
             <div className="space-y-2.5">
-              {sp.abilities.map((ab) => {
+              {sp.abilities.map((ab, idx) => {
                 const entry = data.abilitiesById[ab.id];
                 if (!entry) return null;
+                const abName = ab.name || entry.name;
                 return (
                   <Link
-                    key={ab.id}
+                    key={`${ab.id}-${abName}-${idx}`}
                     to={`/abilities/${ab.id}`}
                     className="block p-3 rounded-xl bg-[var(--bg-surface-2)] hover:bg-[var(--bg-surface-hover)] border border-[var(--border-subtle)] transition"
                   >
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-bold text-sm text-[var(--text-primary)]">{entry.name}</span>
+                      <span className="font-bold text-sm text-[var(--text-primary)]">{abName}</span>
                       {ab.hidden && (
                         <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase bg-[var(--accent-soft)] text-[var(--accent)] border border-[var(--accent-border)]">
                           Hidden

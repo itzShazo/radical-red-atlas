@@ -130,6 +130,11 @@ const ABILITY_ALIASES: Record<string, string> = {
   'as one spectrier': 'As One (Spectrier)',
   'blazing soul': 'Gale Wings',
   'fatal precision': 'Compound Eyes',
+  'blubber defense': 'Multiscale',
+  'tera shell': 'Multiscale',
+  'quill rush': 'Bull Rush',
+  'cash splash': 'Water Bubble',
+  'frozen mist': 'Shield Dust',
 };
 
 const MOVE_TO_SMOGON: Record<string, string> = {
@@ -153,7 +158,7 @@ const MOVE_TO_SMOGON: Record<string, string> = {
 
 const TYPE_IMMUNITY_ABILITIES: Record<string, { type: string; label: string }> = {
   'flash fire': { type: 'Fire', label: 'Flash Fire' },
-  'well-baked body': { type: 'Fire', label: 'Well-Baked Body' },
+  'well baked body': { type: 'Fire', label: 'Well-Baked Body' },
   'volt absorb': { type: 'Electric', label: 'Volt Absorb' },
   'lightning rod': { type: 'Electric', label: 'Lightning Rod' },
   'motor drive': { type: 'Electric', label: 'Motor Drive' },
@@ -163,7 +168,17 @@ const TYPE_IMMUNITY_ABILITIES: Record<string, { type: string; label: string }> =
   'sap sipper': { type: 'Grass', label: 'Sap Sipper' },
   'levitate': { type: 'Ground', label: 'Levitate' },
   'earth eater': { type: 'Ground', label: 'Earth Eater' },
+  'mountaineer': { type: 'Rock', label: 'Mountaineer' },
 };
+
+const WIND_MOVES = new Set([
+  'air cutter', 'aeroblast', 'bleakwind storm', 'blizzard', 'fairy wind', 'gust',
+  'heat wave', 'hurricane', 'icy wind', 'ominous wind', 'petal blizzard', 'razor wind',
+  'sandsear storm', 'sandstorm', 'silver wind', 'springtide storm', 'tailwind',
+  'twister', 'whirlwind', 'wildbolt storm',
+]);
+
+const CUSTOM_BITE_MOVES = new Set(['aqua fang', 'leech fang']);
 
 const SOUND_MOVES = new Set([
   'boomburst', 'hyper voice', 'bug buzz', 'disarm cry', 'disarming voice', 'echoed voice',
@@ -192,11 +207,6 @@ const KICK_MOVES = new Set([
   'high jump kick', 'jump kick', 'blaze kick', 'low kick', 'low sweep', 'triple axel',
   'triple kick', 'rolling kick', 'double kick', 'mega kick', 'stomp', 'trop kick',
   'thunderous kick', 'axe kick', 'pyro ball',
-]);
-
-const BITE_MOVES = new Set([
-  'crunch', 'bite', 'fire fang', 'ice fang', 'thunder fang', 'psychic fangs',
-  'poison fang', 'hyper fang', 'fishious rend', 'jaw lock', 'aqua fang', 'leech fang',
 ]);
 
 const PRIORITY_OVERRIDE: Record<string, number> = {
@@ -336,6 +346,10 @@ function getEffectiveStageMultiplier(stage: number): number {
   return s >= 0 ? (2 + s) / 2 : 2 / (2 - s);
 }
 
+export function isWindMove(name: string): boolean {
+  return WIND_MOVES.has(name.toLowerCase());
+}
+
 export function getEffectiveSpeed(
   mon: CalcMonSet,
   data: AtlasDataset,
@@ -343,28 +357,39 @@ export function getEffectiveSpeed(
   field: FieldState,
   minGrind = true,
   isGrounded = true,
+  oppAbility = '',
 ): number {
   const stats = computeMonStats(mon, data, minGrind);
   let spe = stats.spe;
-  const ab = mon.ability.toLowerCase();
-  const item = mon.item.toLowerCase();
+  const ab = normalizeText(mon.ability || '');
+  const oppAb = normalizeText(oppAbility || '');
+  const item = normalizeText(mon.item || '');
   let stage = mon.boosts?.spe ?? 0;
 
-  if (side.webs && isGrounded && item !== 'heavy-duty boots' && ab !== 'clear body' && ab !== 'white smoke' && ab !== 'full metal body') {
+  if (side.webs && isGrounded && item !== 'heavy duty boots' && ab !== 'clear body' && ab !== 'white smoke' && ab !== 'full metal body') {
     stage = Math.max(-6, stage - 1);
   }
   spe = Math.floor(spe * getEffectiveStageMultiplier(stage));
+
+  const weatherSuppressed =
+    ab === 'cloud nine' ||
+    ab === 'air lock' ||
+    oppAb === 'cloud nine' ||
+    oppAb === 'air lock' ||
+    item === 'utility umbrella';
 
   if (item === 'choice scarf') spe = Math.floor(spe * 1.5);
   if (item === 'iron ball' || item.startsWith('macho brace') || item.startsWith('power ')) spe = Math.floor(spe * 0.5);
   if (mon.status === 'par' && ab !== 'quick feet') spe = Math.floor(spe * 0.5);
   if (ab === 'quick feet' && mon.status) spe = Math.floor(spe * 1.5);
-  if (ab === 'swift swim' && field.weather === 'Rain') spe = Math.floor(spe * 2);
-  if (ab === 'chlorophyll' && field.weather === 'Sun') spe = Math.floor(spe * 2);
-  if (ab === 'sand rush' && field.weather === 'Sand') spe = Math.floor(spe * 2);
-  if (ab === 'slush rush' && field.weather === 'Snow') spe = Math.floor(spe * 2);
+  if (!weatherSuppressed) {
+    if (ab === 'swift swim' && field.weather === 'Rain') spe = Math.floor(spe * 2);
+    if (ab === 'chlorophyll' && field.weather === 'Sun') spe = Math.floor(spe * 2);
+    if (ab === 'sand rush' && field.weather === 'Sand') spe = Math.floor(spe * 2);
+    if (ab === 'slush rush' && field.weather === 'Snow') spe = Math.floor(spe * 2);
+  }
   if (ab === 'surge surfer' && field.terrain === 'Electric') spe = Math.floor(spe * 2);
-  if (ab === 'bull rush' && field.isTurnOne) spe = Math.floor(spe * 1.5);
+  if ((ab === 'bull rush' || ab === 'quill rush') && field.isTurnOne) spe = Math.floor(spe * 1.5);
   if (side.tailwind) spe = Math.floor(spe * 2);
 
   return Math.max(1, spe);
@@ -412,9 +437,15 @@ export function bossMonToCalcSet(
   const sp = bp.speciesId != null ? data.speciesById[bp.speciesId] : resolveSpeciesByName(bp.speciesName, data);
   const level = resolveBossLevel(bp.level, playerMaxLevel, fallbackLevel);
   const cleanNature = bp.nature?.split('/')[0]?.trim() || 'Serious';
-  const cleanAbility = (bp.abilityId != null ? data.abilitiesById[bp.abilityId]?.name : undefined)
-    || bp.ability?.split('/')[0]?.replace(/\s*\([^)]*\)\s*/g, '').trim()
-    || '';
+  const rawPrimaryAb = bp.ability?.split('/')[0]?.replace(/\s*\([^)]*\)\s*/g, '').trim() || '';
+  const abEntry = bp.abilityId != null ? data.abilitiesById[bp.abilityId] : undefined;
+  const rawMatchesAlias = Boolean(
+    abEntry &&
+    rawPrimaryAb &&
+    (normalizeText(abEntry.name) === normalizeText(rawPrimaryAb) ||
+      (abEntry.aliases || []).some((al) => normalizeText(al) === normalizeText(rawPrimaryAb))),
+  );
+  const cleanAbility = (rawMatchesAlias ? rawPrimaryAb : abEntry?.name) || rawPrimaryAb || '';
 
   const evs: CalcStats = { ...DEFAULT_EVS };
   if (!minGrind && bp.evs) {
@@ -525,7 +556,7 @@ function buildSmogonPokemon(mon: CalcMonSet, data: AtlasDataset, minGrind: boole
     p.types = p.species.types;
     const statIds: StatID[] = ['hp', 'atk', 'def', 'spa', 'spd', 'spe'];
     for (const s of statIds) {
-      const val = calcStat(GEN9, s, bs[s], ivs[s], evs[s], mon.level, mon.nature || 'Serious');
+      const val = calcStat(GEN9, s, bs[s], ivs[s], evs[s], mon.level, validNature);
       p.rawStats[s] = val;
       p.stats[s] = val;
     }
@@ -619,7 +650,7 @@ export function calcHazardDamage(
 
   let dmg = 0;
   const details: string[] = [];
-  if (side.sr) {
+  if (side.sr && normalizeText(ab) !== 'mountaineer') {
     const eff = calcTypeEffectiveness('Rock', types, data);
     const srDmg = Math.max(1, Math.floor((stats.hp * eff) / 8));
     dmg += srDmg;
@@ -716,8 +747,9 @@ export function calcSingleMove(
 
   let isImmune = false;
   let immunityReason: string | undefined;
+  const isBoneZoneHit = atkAb === 'bone zone' && mvBuilt.displayName.toLowerCase().includes('bone');
 
-  if (effRaw === 0 && !(atkAb === 'scrappy' && defBuilt.types.includes('Ghost') && (mvBuilt.typeName === 'Normal' || mvBuilt.typeName === 'Fighting')) && !(atkAb === 'bone zone' && moveName.toLowerCase().includes('bone'))) {
+  if (effRaw === 0 && !(atkAb === 'scrappy' && defBuilt.types.includes('Ghost') && (mvBuilt.typeName === 'Normal' || mvBuilt.typeName === 'Fighting')) && !isBoneZoneHit) {
     isImmune = true;
     immunityReason = 'Type immunity';
   }
@@ -734,6 +766,9 @@ export function calcSingleMove(
     } else if (defAb === 'bulletproof' && isBallMove(mvBuilt.displayName)) {
       isImmune = true;
       immunityReason = 'Bulletproof';
+    } else if (defAb === 'wind rider' && isWindMove(mvBuilt.displayName)) {
+      isImmune = true;
+      immunityReason = 'Wind Rider';
     } else if ((defAb === 'dazzling' || defAb === 'queenly majesty' || defAb === 'armor tail') && mvBuilt.priority > 0) {
       isImmune = true;
       immunityReason = defender.ability;
@@ -806,11 +841,13 @@ export function calcSingleMove(
     }
 
     const rawRolls = result.damage;
+    let isMultiHit = false;
     if (Array.isArray(rawRolls)) {
       if (rawRolls.length > 0 && Array.isArray(rawRolls[0])) {
-        // Multi-hit moves (Dual Wingbeat, Surging Strikes, Scale Shot, Parental Bond, etc.):
+        // Multi-hit moves (Dual Wingbeat, Surging Strikes, Scale Shot, Water Shuriken, Parental Bond, etc.):
         // @smogon/calc returns number[][] where each inner array is the 16 rolls for that hit.
         const hitArrays = rawRolls as number[][];
+        isMultiHit = hitArrays.length > 1;
         const rollCount = hitArrays[0].length || 16;
         rolls = Array.from({ length: rollCount }, (_, i) =>
           hitArrays.reduce((sum, hit) => sum + (hit[i] ?? hit[0] ?? 0), 0),
@@ -827,13 +864,18 @@ export function calcSingleMove(
     // Apply Radical Red custom ability multipliers not built into @smogon/calc
     let rrMult = 1;
     const mvLow = mvBuilt.displayName.toLowerCase();
-    if (atkAb === 'feline prowess' && mvBuilt.category === 'Special') rrMult *= 2;
-    if (atkAb === 'sage power' && mvBuilt.category === 'Special') rrMult *= 1.5;
-    if (atkAb === 'bull rush' && fieldState.isTurnOne && mvBuilt.category === 'Physical') rrMult *= 1.2;
-    if (atkAb === 'striker' && KICK_MOVES.has(mvLow)) rrMult *= 1.3;
-    if (atkAb === 'fatal precision' && effRaw >= 2) rrMult *= 1.2;
-    if (atkAb === 'oraoraoraora' && PUNCH_MOVES.has(mvLow)) rrMult *= 1.5;
-    if (atkAb === 'strong jaw' && BITE_MOVES.has(mvLow) && !SMOGON_ABILITY_MAP.has(atkAb)) rrMult *= 1.5;
+    const atkAbKey = atkAb.replace(/!/g, '');
+    if (atkAbKey === 'feline prowess' && mvBuilt.category === 'Special') rrMult *= 2;
+    if (atkAbKey === 'sage power' && mvBuilt.category === 'Special') rrMult *= 1.5;
+    if ((atkAbKey === 'bull rush' || atkAbKey === 'quill rush') && fieldState.isTurnOne && mvBuilt.category === 'Physical') rrMult *= 1.2;
+    if (atkAbKey === 'striker' && KICK_MOVES.has(mvLow)) rrMult *= 1.3;
+    if (atkAbKey === 'fatal precision' && effRaw >= 2) rrMult *= 1.2;
+    if (atkAbKey === 'oraoraoraora' && PUNCH_MOVES.has(mvLow)) {
+      rrMult *= 1.5;
+      isMultiHit = true;
+    }
+    if (atkAbKey === 'strong jaw' && CUSTOM_BITE_MOVES.has(mvLow)) rrMult *= 1.5;
+    if (isBoneZoneHit && effRaw > 0 && effRaw < 1) rrMult *= 1 / effRaw;
     if (defAb === 'primal armor' && effRaw >= 2 && !ignoresAb) rrMult *= 0.5;
     if (defAb === 'ice scales' && mvBuilt.category === 'Special' && !SMOGON_ABILITY_MAP.has(defAb)) rrMult *= 0.5;
 
@@ -851,10 +893,11 @@ export function calcSingleMove(
       rolls = [Math.max(0, defCurHp - atkCurHp)];
     }
 
-    // Handle Sturdy / Focus Sash capping single hit at HP - 1 when at full HP
+    // Handle Sturdy / Focus Sash capping single hit at HP - 1 when at full HP (multi-hit moves break them!)
     const hasSashOrSturdy =
+      !isMultiHit &&
       (defender.curHpPct ?? 100) >= 100 &&
-      (defender.item.toLowerCase() === 'focus sash' || (defAb === 'sturdy' && !ignoresAb));
+      (normalizeText(defender.item || '') === 'focus sash' || (defAb === 'sturdy' && !ignoresAb));
 
     try {
       desc = result.desc();

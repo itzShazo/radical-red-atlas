@@ -327,7 +327,8 @@ export function createCalcMonFromSpecies(
   opts?: { nickname?: string; source?: CalcMonSet['source'] },
 ): CalcMonSet {
   const sp = speciesId != null ? data.speciesById[speciesId] : resolveSpeciesByName(speciesName, data);
-  const ability = sp && sp.abilities.length > 0 ? data.abilitiesById[sp.abilities[0].id]?.name || '' : '';
+  const firstAb = sp?.abilities[0];
+  const ability = firstAb ? firstAb.name || data.abilitiesById[firstAb.id]?.name || '' : '';
 
   // Pick up to 4 best damaging level-up moves <= level as smart starter defaults
   const defaultMoves: string[] = [];

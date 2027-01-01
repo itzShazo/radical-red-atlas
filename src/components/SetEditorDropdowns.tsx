@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, Search, Sparkles, X } from 'lucide-react';
 import type { AtlasDataset, MoveEntry, SpeciesEntry } from '../types';
-import { cn, formatMovePower, getMegaFormsForSpecies, normalizeText } from '../lib/utils';
+import { cn, formatMovePower, getFormsForSpecies, normalizeText } from '../lib/utils';
 import { SplitBadge, TypeBadge } from './ui';
 
 interface AbilityPickerProps {
@@ -43,14 +43,16 @@ export const AbilityPicker: React.FC<AbilityPickerProps> = ({
 
   const ownAbilities = useMemo(() => {
     if (!species) return [];
-    const seen = new Set<number>();
+    const seen = new Set<string>();
     const list: { id: number; name: string; hidden: boolean; desc: string }[] = [];
     for (const ab of species.abilities) {
-      if (seen.has(ab.id)) continue;
-      seen.add(ab.id);
       const entry = data.abilitiesById[ab.id];
       if (!entry) continue;
-      list.push({ id: ab.id, name: entry.name, hidden: ab.hidden, desc: entry.description });
+      const abName = ab.name || entry.name;
+      const key = `${ab.id}:${abName}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      list.push({ id: ab.id, name: abName, hidden: ab.hidden, desc: entry.description });
     }
     return list;
   }, [species, data.abilitiesById]);
@@ -243,14 +245,20 @@ export const MovePicker: React.FC<MovePickerProps> = ({
     };
   }, [open]);
 
-  // Always pull learnset from base species if Mega-evolved (Mega entries have empty TM/Tutor lists)
+  // Always pull learnset from base species if Mega-evolved or battle form with empty TM/Tutor lists
   const learnSpecies = useMemo(() => {
     if (!species) return undefined;
     if (species.isMega && species.preEvoId != null) {
       return data.speciesById[species.preEvoId] || species;
     }
+    if (species.tmMoves.length === 0 && species.tutorMoves.length === 0) {
+      const { base } = getFormsForSpecies(species, data);
+      if (base && base.id !== species.id && (base.tmMoves.length > 0 || base.tutorMoves.length > 0 || base.levelupMoves.length > 0)) {
+        return base;
+      }
+    }
     return species;
-  }, [species, data.speciesById]);
+  }, [species, data]);
 
   const sections = useMemo(() => {
     const levelup: LearnMoveItem[] = [];
@@ -494,14 +502,45 @@ interface MegaToggleBarProps {
 }
 
 export const MegaToggleBar: React.FC<MegaToggleBarProps> = ({ species, data, onSelectSpecies }) => {
-  const { base, megas } = useMemo(() => getMegaFormsForSpecies(species, data), [species, data]);
-  if (!base || megas.length === 0) return null;
+  const { base, megas, altForms } = useMemo(() => getFormsForSpecies(species, data), [species, data]);
+  if (!base || (megas.length === 0 && altForms.length === 0)) return null;
 
-  const isBaseActive = !species?.isMega;
+  const getFormLabel = (s: SpeciesEntry, fallback: string) =>
+    s.form || (s.displayName.match(/\(([^)]+)\)/)?.[1] ?? fallback);
+
+  const totalExtra = megas.length + altForms.length;
+  const baseLabel = base.form || (base.displayName.match(/\(([^)]+)\)/)?.[1] ?? 'Base');
+  const isBaseActive = species?.id === base.id;
+  const useDropdown = totalExtra > 4;
+
+  if (useDropdown) {
+    const allForms = [base, ...altForms, ...megas];
+    const activeId = allForms.some((f) => f.id === species?.id) ? species!.id : base.id;
+    return (
+      <div className="flex items-center gap-1 pt-0.5">
+        <Sparkles className="w-3 h-3 text-sky-500 shrink-0" />
+        <select
+          aria-label="Select form"
+          value={activeId}
+          onChange={(e) => {
+            const target = allForms.find((f) => f.id === Number(e.target.value));
+            if (target) onSelectSpecies(target);
+          }}
+          className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-[var(--bg-surface-2)] text-[var(--text-primary)] border border-[var(--border-subtle)] hover:border-sky-500 cursor-pointer"
+        >
+          {allForms.map((f) => (
+            <option key={f.id} value={f.id}>
+              {f.id === base.id ? baseLabel : getFormLabel(f, f.isMega ? 'Mega' : 'Core')}
+            </option>
+          ))}
+        </select>
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-wrap items-center gap-1 pt-0.5">
-      <Sparkles className="w-3 h-3 text-purple-500 shrink-0 mr-0.5" />
+      <Sparkles className={cn('w-3 h-3 shrink-0 mr-0.5', megas.length > 0 ? 'text-purple-500' : 'text-sky-500')} />
       <button
         type="button"
         onClick={() => onSelectSpecies(base)}
@@ -512,11 +551,30 @@ export const MegaToggleBar: React.FC<MegaToggleBarProps> = ({ species, data, onS
             : 'bg-[var(--bg-surface-2)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:border-[var(--border-strong)]',
         )}
       >
-        Base
+        {baseLabel}
       </button>
+      {altForms.map((f) => {
+        const active = species?.id === f.id;
+        const label = getFormLabel(f, 'Core');
+        return (
+          <button
+            key={f.id}
+            type="button"
+            onClick={() => onSelectSpecies(f)}
+            className={cn(
+              'px-2 py-0.5 rounded-md text-[10px] font-bold border transition cursor-pointer whitespace-nowrap',
+              active
+                ? 'bg-gradient-to-r from-sky-600 to-indigo-600 text-white border-sky-500 shadow-sm'
+                : 'bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-500/30 hover:bg-sky-500/20',
+            )}
+          >
+            {label}
+          </button>
+        );
+      })}
       {megas.map((m) => {
         const active = species?.id === m.id;
-        const label = m.form || (m.displayName.match(/\(([^)]+)\)/)?.[1] ?? 'Mega');
+        const label = getFormLabel(m, 'Mega');
         return (
           <button
             key={m.id}

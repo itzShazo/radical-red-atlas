@@ -406,12 +406,44 @@ export function compareLocations(a: string, b: string): number {
   return a.localeCompare(b);
 }
 
-export function getMegaFormsForSpecies(
+function getRegionalBucket(sp: SpeciesEntry): string {
+  const f = (sp.form || '').toLowerCase();
+  const k = (sp.key || '').toLowerCase();
+  if (sp.isSevii || f.includes('sevii') || k.includes('sevii')) return 'sevii';
+  if (f.includes('alola') || k.includes('-alola')) return 'alola';
+  if (f.includes('galar') || k.includes('-galar')) return 'galar';
+  if (f.includes('hisui') || k.includes('-hisui')) return 'hisui';
+  if (f.includes('paldea') || k.includes('-paldea')) return 'paldea';
+  return 'base';
+}
+
+function getFormSignature(sp: SpeciesEntry): string {
+  const abs = sp.abilities.map((a) => `${a.id}:${a.name || ''}`).join(',');
+  return `${sp.stats.join(',')}|${sp.types.join(',')}|${abs}`;
+}
+
+export function getFormsForSpecies(
   sp: SpeciesEntry | undefined,
   data: AtlasDataset,
-): { base?: SpeciesEntry; megas: SpeciesEntry[] } {
-  if (!sp) return { base: undefined, megas: [] };
-  const base = sp.isMega && sp.preEvoId != null ? data.speciesById[sp.preEvoId] || sp : sp;
+): { base?: SpeciesEntry; megas: SpeciesEntry[]; altForms: SpeciesEntry[] } {
+  if (!sp) return { base: undefined, megas: [], altForms: [] };
+
+  const bucket = getRegionalBucket(sp);
+  const nonMegaBase = sp.isMega && sp.preEvoId != null ? data.speciesById[sp.preEvoId] || sp : sp;
+  const effectiveBucket = sp.isMega ? getRegionalBucket(nonMegaBase) : bucket;
+
+  // All non-mega siblings sharing the same dexId and regional bucket
+  const siblings = data.species
+    .filter((s) => s.dexId === nonMegaBase.dexId && !s.isMega && getRegionalBucket(s) === effectiveBucket)
+    .sort((a, b) => a.id - b.id);
+
+  // Choose base form: prefer unformed entry (or 'Shield' / 'Meteor' / lowest id)
+  const base =
+    siblings.find((s) => !s.form) ||
+    siblings.find((s) => s.id === nonMegaBase.id) ||
+    nonMegaBase;
+
+  // Collect Mega / Primal forms tied to this base
   const megaIds = new Set<number>();
   for (const evo of base.evolutions) {
     const target = data.speciesById[evo.targetId];
@@ -423,8 +455,28 @@ export function getMegaFormsForSpecies(
   const megas = Array.from(megaIds)
     .map((id) => data.speciesById[id])
     .filter((s): s is SpeciesEntry => Boolean(s));
-  return { base, megas };
+
+  // Collect mechanically distinct non-mega alternate forms (skip purely cosmetic duplicates)
+  const baseSig = getFormSignature(base);
+  const seenSigs = new Set<string>([baseSig]);
+  const altForms: SpeciesEntry[] = [];
+  for (const s of siblings) {
+    if (s.id === base.id) continue;
+    const sig = getFormSignature(s);
+    if (seenSigs.has(sig)) continue;
+    seenSigs.add(sig);
+    altForms.push(s);
+  }
+
+  return { base, megas, altForms };
 }
 
+export function getMegaFormsForSpecies(
+  sp: SpeciesEntry | undefined,
+  data: AtlasDataset,
+): { base?: SpeciesEntry; megas: SpeciesEntry[] } {
+  const { base, megas } = getFormsForSpecies(sp, data);
+  return { base, megas };
+}
 
 

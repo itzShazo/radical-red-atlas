@@ -357,22 +357,42 @@ export const CalcPage: React.FC = () => {
     }));
   };
 
+  const getDefaultAbilityName = (sp: SpeciesEntry): string => {
+    const first = sp.abilities[0];
+    if (!first) return '';
+    return first.name || data.abilitiesById[first.id]?.name || '';
+  };
+
+  const speciesHasAbility = (sp: SpeciesEntry, abName: string): boolean => {
+    const target = normalizeText(abName);
+    if (!target) return false;
+    return sp.abilities.some((ab) => {
+      const nm = ab.name || data.abilitiesById[ab.id]?.name || '';
+      return normalizeText(nm) === target;
+    });
+  };
+
   const handlePlayerMegaSelect = (target: SpeciesEntry) => {
     if (!playerMon) return;
     const currentSp = playerMon.speciesId != null ? data.speciesById[playerMon.speciesId] : resolveSpeciesByName(playerMon.speciesName, data);
     if (target.id === currentSp?.id) return;
-    if (target.isMega) {
-      // Save base ability before Mega Evolving so toggling back restores it
-      if (currentSp && !currentSp.isMega) {
-        setPlayerBaseAbilities((prev) => ({ ...prev, [playerMon.id]: playerMon.ability }));
-      }
-      const megaAb = target.abilities[0] ? data.abilitiesById[target.abilities[0].id]?.name || playerMon.ability : playerMon.ability;
-      updatePlayerMon({ speciesId: target.id, speciesName: target.displayName, ability: megaAb });
-    } else {
-      const savedBaseAb = playerBaseAbilities[playerMon.id];
-      const fallbackBaseAb = target.abilities[0] ? data.abilitiesById[target.abilities[0].id]?.name || '' : '';
-      updatePlayerMon({ speciesId: target.id, speciesName: target.displayName, ability: savedBaseAb ?? fallbackBaseAb });
+    const isSwitchingToAlt = target.isMega || Boolean(target.form && (!currentSp?.form || currentSp.id !== target.id));
+    if (isSwitchingToAlt && currentSp && !currentSp.isMega && !currentSp.form) {
+      setPlayerBaseAbilities((prev) => ({ ...prev, [playerMon.id]: playerMon.ability }));
     }
+    // Keep current ability if the target form can legally have it (e.g. Stance Change, Zen Mode, Power Construct, Battle Bond)
+    if (speciesHasAbility(target, playerMon.ability)) {
+      updatePlayerMon({ speciesId: target.id, speciesName: target.displayName });
+      return;
+    }
+    if (!target.isMega && !target.form) {
+      const savedBaseAb = playerBaseAbilities[playerMon.id];
+      const nextAb = savedBaseAb && speciesHasAbility(target, savedBaseAb) ? savedBaseAb : getDefaultAbilityName(target);
+      updatePlayerMon({ speciesId: target.id, speciesName: target.displayName, ability: nextAb });
+      return;
+    }
+    const nextAb = getDefaultAbilityName(target) || playerMon.ability;
+    updatePlayerMon({ speciesId: target.id, speciesName: target.displayName, ability: nextAb });
   };
 
   const handleBossMegaSelect = (idx: number, target: SpeciesEntry) => {
@@ -389,11 +409,12 @@ export const CalcPage: React.FC = () => {
       });
       return;
     }
-    const targetAb = target.abilities[0] ? data.abilitiesById[target.abilities[0].id]?.name || '' : '';
+    const curAb = bossTeamSets[idx]?.ability || '';
+    const nextAb = speciesHasAbility(target, curAb) ? curAb : getDefaultAbilityName(target);
     updateBossOverride(idx, {
       speciesId: target.id,
       speciesName: target.displayName,
-      ability: targetAb,
+      ability: nextAb,
     });
   };
 
@@ -646,7 +667,7 @@ export const CalcPage: React.FC = () => {
             </div>
             <div className="surface-2 rounded-xl p-3 space-y-1">
               <div className="font-bold text-[var(--text-primary)]">Switch-In Cache Bug</div>
-              <p>Benched AI mons never compute their own damage in v4.1, so switch-ins favor <strong>Outspeeds (+14, ties count)</strong> and <strong>No 3HKO (+17)</strong>. Toggle <em>Actual vs Theoretical</em> on the right to compare.</p>
+              <p>Benched AI mons never compute their own damage in v4.1, so switch-ins favor <strong>Outspeeds (+14, ties count)</strong> and <strong>Resists all (+17)</strong>. Toggle <em>Actual vs Theoretical</em> on the right to compare.</p>
             </div>
             <div className="surface-2 rounded-xl p-3 space-y-1">
               <div className="font-bold text-[var(--text-primary)]">v4.1 RNG &amp; Hardcore</div>
@@ -1410,7 +1431,7 @@ export const CalcPage: React.FC = () => {
 
               <p className="text-[10px] text-[var(--text-muted)] leading-snug">
                 {switchViewMode === 'actual'
-                  ? 'Actual RR v4.1 scoring (bench damage cache bug active — favors Speed +14 & No 3HKO +17). Click a mon to set active.'
+                  ? 'Actual RR v4.1 scoring (bench damage cache bug active — favors Speed +14 & Resists all +17). Click a mon to set active.'
                   : 'Theoretical scoring without the bench damage cache bug (adds +31 KO & +8 priority/Moxie).'}
               </p>
 

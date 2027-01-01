@@ -59,7 +59,7 @@ export interface SpeciesEntry {
   stats: [number, number, number, number, number, number]; // HP, Atk, Def, Spe, SpA, SpD
   bst: number;
   types: number[];
-  abilities: { id: number; hidden: boolean }[];
+  abilities: { id: number; hidden: boolean; name?: string }[];
   eggGroups: string[];
   heldItems: string[];
   levelupMoves: [number, number][]; // [moveId, level]

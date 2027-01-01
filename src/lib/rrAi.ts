@@ -107,6 +107,12 @@ const OFFENSIVE_BOOST_MOVES = new Set([
   'tidy up', 'growth', 'curse', 'power-up punch', 'no retreat', 'clangorous soul', 'meteor beam',
 ]);
 const POWDER_MOVES = new Set(['spore', 'sleep powder', 'stun spore', 'poison powder', 'rage powder', 'cotton spore']);
+const SPEED_DROP_ATTACKS = new Set([
+  'bulldoze', 'rock tomb', 'icy wind', 'mud shot', 'electroweb', 'low sweep',
+  'drum beating', 'glaciate', 'pounce', 'bubble beam',
+]);
+const PHAZE_OR_HAZE_MOVES = new Set(['roar', 'whirlwind', 'dragon tail', 'circle throw', 'haze', 'clear smog']);
+const STAT_DROP_IMMUNE_ABILITIES = new Set(['clear body', 'white smoke', 'full metal body', 'mirror armor', 'contrary']);
 
 function getMoveNameLow(m: MoveCalcResult): string {
   return m.moveName.toLowerCase();
@@ -122,9 +128,11 @@ export function classifyAiStyle(
   moveCalcs: MoveCalcResult[],
   hasBench: boolean,
   targetHazardsUp: { sr: boolean; spikes: number; tspikes: number; webs: boolean },
+  selfAuroraVeilUp = false,
 ): AiStyle {
   const names = moveCalcs.map(getMoveNameLow);
   const item = mon.item.toLowerCase();
+  const ab = mon.ability.toLowerCase();
   const hasAttack = (n: string) => moveCalcs.some((m) => getMoveNameLow(m) === n);
   const attacks = moveCalcs.filter((m) => m.category !== 'Status');
   const statusMoves = moveCalcs.filter((m) => m.category === 'Status');
@@ -136,13 +144,14 @@ export function classifyAiStyle(
     if (n === 'sticky web') return !targetHazardsUp.webs;
     return false;
   });
+  const hasUsableScreen = names.some((n) => n === 'reflect' || n === 'light screen' || (n === 'aurora veil' && !selfAuroraVeilUp));
 
   if (hasAttack('baton pass') && hasBench) return 'Baton Pass';
   if (hasAttack('haze') || hasAttack('clear smog')) return 'Phazer';
   if (names.some((n) => CLERIC_MOVES.has(n))) return 'Cleric';
   if (names.some((n) => TRAP_MOVES.has(n))) return 'Stall';
-  if (item.startsWith('choice ') || item === 'assault vest') return 'Attacker';
-  if (names.some((n) => SCREEN_MOVES.has(n))) return 'Screens';
+  if (item.startsWith('choice ') || item === 'assault vest' || ab === 'sage power') return 'Attacker';
+  if (hasUsableScreen) return 'Screens';
   if (hasUnmaxedHazard && names.some((n) => PHAZE_MOVES.has(n))) return 'Phazer';
   if (hasUnmaxedHazard) return 'Hazards';
   if (attacks.length >= 3 && hasBoost) return 'Setup';
@@ -150,7 +159,7 @@ export function classifyAiStyle(
   if (attacks.length >= 4) return 'Attacker';
   if (hasAttack('leech seed') && names.some((n) => PROTECT_MOVES.has(n))) return 'Stall';
   if (attacks.length === 2 && hasBoost) return 'Setup';
-  if (attacks.length === 2 && statusMoves.length >= 1) return 'Status';
+  if (attacks.length === 2 && (statusMoves.length >= 1 || names.some((n) => PHAZE_MOVES.has(n)))) return 'Status';
   return 'Stall';
 }
 
@@ -210,8 +219,8 @@ function scoreStatusMove(
 
   // Sleep / Yawn
   if (SLEEP_MOVES.has(n)) {
-    if (defender.status) {
-      reasons.push({ label: 'Already statused', delta: -10 });
+    if (defender.status || defAb === 'purifying salt') {
+      reasons.push({ label: defAb === 'purifying salt' ? 'Purifying Salt' : 'Already statused', delta: -10 });
     } else if (field.terrain === 'Electric' || field.terrain === 'Misty') {
       reasons.push({ label: `${field.terrain} Terrain`, delta: -10 });
     } else {
@@ -224,10 +233,16 @@ function scoreStatusMove(
     return reasons;
   }
 
-  // Toxic / poison
+  // Toxic / poison (Corrosion bypasses Poison/Steel typing)
   if (n === 'toxic' || n === 'poison gas') {
-    if (defender.status || defTypes.includes('Poison') || defTypes.includes('Steel') || defAb === 'immunity') {
-      reasons.push({ label: 'Status immune', delta: -10 });
+    const hasCorrosion = attacker.ability.toLowerCase() === 'corrosion';
+    const poisonBlocked =
+      Boolean(defender.status) ||
+      defAb === 'immunity' ||
+      defAb === 'purifying salt' ||
+      (!hasCorrosion && (defTypes.includes('Poison') || defTypes.includes('Steel')));
+    if (poisonBlocked) {
+      reasons.push({ label: defAb === 'purifying salt' ? 'Purifying Salt' : 'Status immune', delta: -10 });
     } else {
       const table: Record<AiStyle, number> = {
         Attacker: 0, Setup: defCan2HKO ? 0 : 4, Status: 5, Stall: 4, 'Baton Pass': 0,
@@ -240,8 +255,8 @@ function scoreStatusMove(
 
   // Will-O-Wisp
   if (n === 'will-o-wisp') {
-    if (defender.status || defTypes.includes('Fire') || defAb === 'flash fire' || defAb === 'thermal exchange') {
-      reasons.push({ label: 'Burn immune', delta: -10 });
+    if (defender.status || defTypes.includes('Fire') || defAb === 'flash fire' || defAb === 'thermal exchange' || defAb === 'purifying salt') {
+      reasons.push({ label: defAb === 'purifying salt' ? 'Purifying Salt' : 'Burn immune', delta: -10 });
     } else if (defPredictedPhysicalKO) {
       const table: Record<AiStyle, number> = {
         Attacker: 0, Setup: 0, Status: 7, Stall: 6, 'Baton Pass': 1,
@@ -260,8 +275,8 @@ function scoreStatusMove(
 
   // Thunder Wave / Paralysis
   if (n === 'thunder wave' || n === 'glare' || n === 'stun spore') {
-    if (defender.status || (n === 'thunder wave' && (defTypes.includes('Ground') || defTypes.includes('Electric'))) || defAb === 'limber') {
-      reasons.push({ label: 'Para immune', delta: -10 });
+    if (defender.status || defAb === 'purifying salt' || (n === 'thunder wave' && (defTypes.includes('Ground') || defTypes.includes('Electric'))) || defAb === 'limber') {
+      reasons.push({ label: defAb === 'purifying salt' ? 'Purifying Salt' : 'Para immune', delta: -10 });
     } else if (!attackerFaster) {
       const table: Record<AiStyle, number> = {
         Attacker: 0, Setup: defCan2HKO ? 0 : 5, Status: 6, Stall: 5, 'Baton Pass': 0,
@@ -377,18 +392,35 @@ function scoreStatusMove(
     return reasons;
   }
 
-  // Stat boosting moves
+  // Stat boosting moves (RR 4.1 Rule 13: good idea to boost checks stage caps & KO/2HKO)
   if (BOOST_MOVES.has(n) && mv.category === 'Status') {
     if (defAb === 'unaware') {
       reasons.push({ label: 'Target Unaware', delta: -10 });
+      return reasons;
+    }
+    const isSpeBoost = SPEED_BOOST_MOVES.has(n);
+    const isOffBoost = OFFENSIVE_BOOST_MOVES.has(n);
+    const curAtkStage = Math.max(attacker.boosts?.atk ?? 0, attacker.boosts?.spa ?? 0);
+    const curSpeStage = attacker.boosts?.spe ?? 0;
+    const curDefStage = Math.max(attacker.boosts?.def ?? 0, attacker.boosts?.spd ?? 0);
+    const relevantStage = isSpeBoost && !attackerFaster ? curSpeStage : isOffBoost ? curAtkStage : curDefStage;
+    if (relevantStage >= 6) {
+      reasons.push({ label: 'Already at +6', delta: -10 });
       return reasons;
     }
     if ((attackerFaster && defCanOHKO) || (!attackerFaster && defCan2HKO)) {
       reasons.push({ label: 'Unsafe setup', delta: -4 });
       return reasons;
     }
-    const isSpeBoost = SPEED_BOOST_MOVES.has(n);
-    const isOffBoost = OFFENSIVE_BOOST_MOVES.has(n);
+    const stageCap = attackerFaster ? 3 : 4;
+    if (style !== 'Baton Pass' && relevantStage >= stageCap) {
+      reasons.push({ label: `Already +${relevantStage} (cap +${stageCap})`, delta: 0 });
+      return reasons;
+    }
+    const foeCanUndo = defMoves.some((m) => PHAZE_OR_HAZE_MOVES.has(getMoveNameLow(m)));
+    if (foeCanUndo) {
+      reasons.push({ label: 'Foe has Haze/Phaze (50% skip)', delta: 0 });
+    }
     if (isSpeBoost && !attackerFaster) {
       const table: Record<AiStyle, number> = {
         Attacker: 0, Setup: 6, Status: 0, Stall: 4, 'Baton Pass': 5,
@@ -466,17 +498,22 @@ function scoreSideMoves(
   );
   const defPredictedStatus = Boolean(predictedDefMove && predictedDefMove.category === 'Status');
 
-  // Identify strongest damaging move (capped at defender current HP)
+  // Identify strongest damaging move(s) (capped at defender current HP)
   let bestDmg = 0;
   for (const m of calcs) {
     if (m.category === 'Status' || m.isImmune) continue;
     if (m.aiDmg > bestDmg) bestDmg = m.aiDmg;
   }
-  const strongestIdx = calcs.findIndex((m) => m.category !== 'Status' && !m.isImmune && m.aiDmg === bestDmg && bestDmg > 0);
+  const strongestIndices = calcs
+    .map((m, i) => (m.category !== 'Status' && !m.isImmune && m.aiDmg === bestDmg && bestDmg > 0 ? i : -1))
+    .filter((i) => i >= 0);
 
+  // Rule 10 (VERIFIED in RR 4.1 ROM): active AI ignores the player's priority advantage when checking goesFirst.
   // Fast KO accuracy filter (only best-accuracy KO moves get +9)
   const fastKOs = calcs.filter((m) => m.category !== 'Status' && !m.isImmune && m.aiSeesKO && (m.priority > 0 || (attackerFaster && m.priority >= 0)));
   const bestFastKOAcc = fastKOs.length ? Math.max(...fastKOs.map((m) => m.accuracy)) : 0;
+  const hasAnyFastKO = fastKOs.length > 0;
+  const defAbLow = defender.ability.toLowerCase();
 
   const slowKOs = calcs.filter((m) => m.category !== 'Status' && !m.isImmune && m.aiSeesKO && !(m.priority > 0 || (attackerFaster && m.priority >= 0)));
   const hasProtect = calcs.some((m) => PROTECT_MOVES.has(getMoveNameLow(m)));
@@ -502,6 +539,9 @@ function scoreSideMoves(
     Hazards: defCan2HKO ? 6 : 3,
     'Baton Pass': defCan2HKO ? 8 : 3,
   };
+
+  // Track which moves have a 50% Speed-drop +3 coinflip (Rule 6) or random +2 strongest tie (Rule 7)
+  const speedDropCoinIndices: number[] = [];
 
   const results: ScoredMove[] = calcs.map((m, idx) => {
     const n = getMoveNameLow(m);
@@ -531,8 +571,20 @@ function scoreSideMoves(
           }
         }
 
-        if (idx === strongestIdx) {
+        if (strongestIndices.length === 1 && idx === strongestIndices[0]) {
           reasons.push({ label: 'Strongest attack', delta: 2 });
+        } else if (strongestIndices.length > 1 && strongestIndices.includes(idx)) {
+          reasons.push({ label: `Strongest tie (1/${strongestIndices.length} +2)`, delta: 2 });
+        }
+
+        // Rule 6 (VERIFIED in RR 4.1 ROM): Speed-lowering attacks get +3 on a 50% coinflip when slower
+        if (SPEED_DROP_ATTACKS.has(n) && !attackerFaster && !hasAnyFastKO && !m.aiSeesKO) {
+          if (defAbLow === 'defiant' || defAbLow === 'competitive') {
+            reasons.push({ label: `Triggers ${defender.ability}`, delta: -5 });
+          } else if (!STAT_DROP_IMMUNE_ABILITIES.has(defAbLow)) {
+            speedDropCoinIndices.push(idx);
+            reasons.push({ label: 'Speed drop (50% coin: +3)', delta: 0 });
+          }
         }
 
         // Special RR attack rules
@@ -583,18 +635,54 @@ function scoreSideMoves(
   });
 
   if (results.length > 0) {
-    const maxScore = Math.max(...results.map((r) => r.score));
-    const tops = results.filter((r) => r.score === maxScore);
-    const pct = Math.round(100 / tops.length);
-    for (const r of results) {
-      if (r.score === maxScore) {
-        r.isTop = true;
-        r.pickPct = pct;
+    // Exact pick probability across RR 4.1 Speed-drop 50% coinflips (+3) and random strongest ties (+2 to one)
+    const coinCount = speedDropCoinIndices.length;
+    const coinCombos = 1 << coinCount;
+    const strongCombos = strongestIndices.length > 1 ? strongestIndices.length : 1;
+    const weight = 1 / (coinCombos * strongCombos);
+    const probs = new Array<number>(results.length).fill(0);
+
+    for (let sIdx = 0; sIdx < strongCombos; sIdx++) {
+      const chosenStrong = strongestIndices.length > 1 ? strongestIndices[sIdx] : -1;
+      for (let mask = 0; mask < coinCombos; mask++) {
+        const effScores = results.map((r, i) => {
+          let sc = r.score;
+          // In a strongest tie, only the randomly selected move keeps the +2
+          if (strongestIndices.length > 1 && strongestIndices.includes(i) && i !== chosenStrong) {
+            sc -= 2;
+          }
+          const coinBit = speedDropCoinIndices.indexOf(i);
+          if (coinBit >= 0 && (mask & (1 << coinBit)) !== 0) {
+            sc += 3;
+          }
+          return sc;
+        });
+        const maxEff = Math.max(...effScores);
+        const tops = effScores.map((sc, i) => (sc === maxEff ? i : -1)).filter((i) => i >= 0);
+        for (const i of tops) {
+          probs[i] += weight / tops.length;
+        }
       }
     }
+
+    // For displayed score/top flag, treat strongest-tie moves consistently and mark highest pickPct as top
+    if (strongestIndices.length > 1) {
+      results.forEach((r, i) => {
+        if (strongestIndices.includes(i)) {
+          // Base score before random +2 tie assignment (keep expected pickPct accurate!)
+          r.score -= 2;
+          r.rawScore -= 2;
+        }
+      });
+    }
+    const maxProb = Math.max(...probs);
+    results.forEach((r, i) => {
+      r.pickPct = Math.round(probs[i] * 100);
+      r.isTop = probs[i] === maxProb && maxProb > 0;
+    });
   }
 
-  return results.sort((a, b) => b.score - a.score || b.calc.maxDmg - a.calc.maxDmg);
+  return results.sort((a, b) => b.pickPct - a.pickPct || b.score - a.score || b.calc.maxDmg - a.calc.maxDmg);
 }
 
 export function scoreSwitchIns(
@@ -607,14 +695,6 @@ export function scoreSwitchIns(
   minGrind = true,
 ): SwitchInScore[] {
   const playerTypes = getTypes(playerMon, data);
-  const playerSpe = getEffectiveSpeed(
-    playerMon,
-    data,
-    { tailwind: field.playerTailwind, webs: field.playerWebs },
-    field,
-    minGrind,
-    isGrounded(playerMon, playerTypes, field),
-  );
   const playerStats = computeMonStats(playerMon, data, minGrind);
   const playerHasPhys = playerMoves.some((m) => m.category === 'Physical' && !m.isImmune);
   const playerHasSpec = playerMoves.some((m) => m.category === 'Special' && !m.isImmune);
@@ -654,6 +734,16 @@ export function scoreSwitchIns(
       return;
     }
 
+    const playerSpe = getEffectiveSpeed(
+      playerMon,
+      data,
+      { tailwind: field.playerTailwind, webs: field.playerWebs },
+      field,
+      minGrind,
+      isGrounded(playerMon, playerTypes, field),
+      bMon.ability,
+    );
+
     const bStats = computeMonStats(bMon, data, minGrind);
     const hpAfterHaz = Math.max(1, Math.round((bStats.hp * (bMon.curHpPct ?? 100)) / 100) - haz.dmg);
     const effBenchMon: CalcMonSet = { ...bMon, curHpPct: Math.max(1, (hpAfterHaz / bStats.hp) * 100) };
@@ -665,9 +755,19 @@ export function scoreSwitchIns(
       field,
       minGrind,
       isGrounded(bMon, bTypes, field),
+      playerMon.ability,
     );
     // For benched mons, Speed ties count as FASTER in RR 4.1!
     const outspeeds = field.isTrickRoom ? bSpe <= playerSpe : bSpe >= playerSpe;
+
+    // Passive end-of-turn recovery (Leftovers, Black Sludge on Poison, Self Sufficient)
+    const bItemLow = bMon.item.toLowerCase();
+    const bAbLow = bMon.ability.toLowerCase();
+    const hasPassiveRecovery =
+      bItemLow === 'leftovers' ||
+      (bItemLow === 'black sludge' && bTypes.includes('Poison')) ||
+      bAbLow === 'self sufficient';
+    const passiveRec = hasPassiveRecovery ? Math.max(1, Math.floor(bStats.hp / 16)) : 0;
 
     // Player damage against this benched mon (after hazards)
     const pDmgIntoBench = playerMon.moves
@@ -676,10 +776,10 @@ export function scoreSwitchIns(
       .filter((m) => m.category !== 'Status');
 
     const getsOHKOd = pDmgIntoBench.some((m) => m.aiDmg >= hpAfterHaz);
-    const gets2HKOd = pDmgIntoBench.some((m) => m.aiDmg * 2 >= hpAfterHaz);
-    const gets3HKOd = pDmgIntoBench.some((m) => m.aiDmg * 3 >= hpAfterHaz);
-    const resistsAll = pDmgIntoBench.length > 0 && !gets3HKOd;
-    const playerHasPriorityKO = pDmgIntoBench.some((m) => m.priority > 0 && m.aiDmg >= hpAfterHaz);
+    const gets2HKOd = pDmgIntoBench.some((m) => m.aiDmg * 2 >= hpAfterHaz + passiveRec);
+    // RR 4.1 ROM-verified: "resists all" (+17) checks whether ALL damaging moves are resisted or immune!
+    const resistsAll = pDmgIntoBench.length > 0 && pDmgIntoBench.every((m) => m.isImmune || m.effectiveness < 1);
+    const playerHasPriorityKO = pDmgIntoBench.some((m) => !m.isImmune && m.priority > 0 && m.aiDmg >= hpAfterHaz);
 
     const wallsYou =
       !resistsAll &&
@@ -687,25 +787,34 @@ export function scoreSwitchIns(
       (!playerHasPhys || bStats.def > playerBoostedAtk) &&
       (!playerHasSpec || bStats.spd > playerBoostedSpA);
 
-    // Actual v4.1 (with bench damage cache bug: own damage is ALWAYS 0!)
-    const actualReasons: { label: string; delta: number }[] = [];
-    if (outspeeds && !playerHasPriorityKO) actualReasons.push({ label: 'Outspeeds (tie=faster)', delta: 14 });
-    if (resistsAll) actualReasons.push({ label: 'No 3HKO (resists all)', delta: 17 });
-    else if (wallsYou) actualReasons.push({ label: 'Walls you (Def/SpD>Atk/SpA)', delta: 2 });
-    if (gets2HKOd && !getsOHKOd) actualReasons.push({ label: 'You 2HKO', delta: -1 });
-    if (getsOHKOd && !outspeeds) actualReasons.push({ label: 'You OHKO (slower)', delta: -39 });
-    if (getsOHKOd && outspeeds) actualReasons.push({ label: 'You OHKO (faster, 0 dmg bug)', delta: -15 });
-    const actualScore = Math.max(0, actualReasons.reduce((s, r) => s + r.delta, 0));
-
-    // Theoretical (without cache bug — counts bench's own attacks!)
+    // Check bench's own attacks (used both for "no usable damaging move = -1" and theoretical score)
     const bDmgIntoPlayer = bMon.moves
       .filter(Boolean)
       .map((mv) => calcSingleMove(effBenchMon, playerMon, mv, data, field, 'boss', minGrind))
       .filter((m) => m.category !== 'Status');
+    const hasUsableAttack = bDmgIntoPlayer.some((m) => !m.isImmune && m.maxDmg > 0);
+
+    // Actual v4.1 (with bench damage cache bug: own damage is ALWAYS 0!)
+    const actualReasons: { label: string; delta: number }[] = [];
+    let actualScore = 0;
+    if (!hasUsableAttack && bMon.moves.some(Boolean)) {
+      actualReasons.push({ label: 'No usable attack (last resort)', delta: -1 });
+      actualScore = -1;
+    } else {
+      if (outspeeds && !playerHasPriorityKO) actualReasons.push({ label: 'Outspeeds (tie=faster)', delta: 14 });
+      if (resistsAll) actualReasons.push({ label: 'Resists/immune to all', delta: 17 });
+      else if (wallsYou) actualReasons.push({ label: 'Walls you (Def/SpD>Atk/SpA)', delta: 2 });
+      if (gets2HKOd && !getsOHKOd) actualReasons.push({ label: 'You 2HKO', delta: -1 });
+      if (getsOHKOd && !outspeeds) actualReasons.push({ label: 'You OHKO (slower)', delta: -39 });
+      if (getsOHKOd && outspeeds) actualReasons.push({ label: 'You OHKO (faster, 0 dmg bug)', delta: -15 });
+      actualScore = Math.max(0, actualReasons.reduce((s, r) => s + r.delta, 0));
+    }
+
+    // Theoretical (without cache bug — counts bench's own attacks!)
     const benchCanKO = bDmgIntoPlayer.some((m) => m.aiSeesKO);
     const benchHasPriorityKO = bDmgIntoPlayer.some((m) => m.aiSeesKO && m.priority > 0);
     const benchHalfHP = !benchCanKO && bDmgIntoPlayer.some((m) => m.aiDmg * 2 >= m.defenderCurHp);
-    const hasTrapOrMoxie = ['moxie', 'beast boost', 'chilling neigh', 'grim neigh', 'shadow tag', 'arena trap', 'magnet pull', 'soul-heart'].includes(bMon.ability.toLowerCase());
+    const hasTrapOrMoxie = ['moxie', 'beast boost', 'chilling neigh', 'grim neigh', 'shadow tag', 'arena trap', 'magnet pull', 'soul-heart'].includes(bAbLow);
     const hasPursuitOrStingerKO = bDmgIntoPlayer.some((m) => m.aiSeesKO && ['pursuit', 'fell stinger'].includes(m.moveName.toLowerCase()));
 
     const theoReasons: { label: string; delta: number }[] = [];
@@ -719,7 +828,7 @@ export function scoreSwitchIns(
     } else if (benchHalfHP) {
       theoReasons.push({ label: 'Deals ≥50% HP', delta: 2 });
     }
-    if (resistsAll) theoReasons.push({ label: 'No 3HKO (resists all)', delta: 17 });
+    if (resistsAll) theoReasons.push({ label: 'Resists/immune to all', delta: 17 });
     else if (wallsYou) theoReasons.push({ label: 'Walls you', delta: 2 });
     if (gets2HKOd && !getsOHKOd) theoReasons.push({ label: 'You 2HKO', delta: -1 });
     if (getsOHKOd && !outspeeds) theoReasons.push({ label: 'You OHKO (slower)', delta: -39 });
@@ -753,8 +862,15 @@ export function scoreSwitchIns(
   // Sort by actualScore descending (party order breaks ties later, later slot favored!)
   out.sort((a, b) => b.actualScore - a.actualScore || b.index - a.index);
 
-  // Add tie notes
+  // Skip hazard removal override if the top pick already resists everything
   const validTop = out.filter((s) => !s.skipped);
+  if (validTop.length > 0 && validTop[0].resistsAll) {
+    out.forEach((s) => {
+      s.removalOverride = false;
+    });
+  }
+
+  // Add tie notes
   if (validTop.length >= 2) {
     const topScore = validTop[0].actualScore;
     const tied = validTop.filter((s) => s.actualScore === topScore);
@@ -784,11 +900,13 @@ export function analyzeMatchup(
     playerMon, data,
     { tailwind: field.playerTailwind, webs: field.playerWebs },
     field, minGrind, isGrounded(playerMon, playerTypes, field),
+    bossMon.ability,
   );
   const bossSpe = getEffectiveSpeed(
     bossMon, data,
     { tailwind: field.bossTailwind, webs: field.bossWebs },
     field, minGrind, isGrounded(bossMon, bossTypes, field),
+    playerMon.ability,
   );
 
   const speedTie = playerSpe === bossSpe;
@@ -802,12 +920,16 @@ export function analyzeMatchup(
     .filter((m) => m && m.trim().length > 0)
     .map((mv) => calcSingleMove(bossMon, playerMon, mv, data, field, 'boss', minGrind));
 
-  const bossStyle = classifyAiStyle(bossMon, bossCalcs, bossTeam.length > 1, {
-    sr: field.playerSR, spikes: field.playerSpikes, tspikes: field.playerTSpikes, webs: field.playerWebs,
-  });
-  const playerStyle = classifyAiStyle(playerMon, playerCalcs, true, {
-    sr: field.bossSR, spikes: field.bossSpikes, tspikes: field.bossTSpikes, webs: field.bossWebs,
-  });
+  const bossStyle = classifyAiStyle(
+    bossMon, bossCalcs, bossTeam.length > 1,
+    { sr: field.playerSR, spikes: field.playerSpikes, tspikes: field.playerTSpikes, webs: field.playerWebs },
+    field.bossAuroraVeil,
+  );
+  const playerStyle = classifyAiStyle(
+    playerMon, playerCalcs, true,
+    { sr: field.bossSR, spikes: field.bossSpikes, tspikes: field.bossTSpikes, webs: field.bossWebs },
+    field.playerAuroraVeil,
+  );
 
   // Step 1: Predict player's move (AI scores player's moves with same rules)
   const playerMoves = scoreSideMoves(
@@ -835,39 +957,56 @@ export function analyzeMatchup(
   const validBench = switchIns.filter((s) => !s.skipped && s.actualScore > 0);
   const bossCanKOFirst = bossMoves.some((m) => m.calc.aiSeesKO && (m.calc.priority > 0 || bossMovesFirst));
   const playerThreatensKOFirst = playerCalcs.some((m) => m.aiSeesKO && (m.priority > 0 || !bossMovesFirst));
-  const allBossMovesBad = bossCalcs.length > 0 && bossCalcs.every((m) => m.category !== 'Status' && (m.isImmune || m.maxPct < 15));
+  const bossHasProtect = bossCalcs.some((m) => PROTECT_MOVES.has(getMoveNameLow(m)));
+  const bossHasPivot = bossCalcs.some((m) => PIVOT_MOVES.has(getMoveNameLow(m)) && !m.isImmune);
+  const bossHasUsableStatus = bossMoves.some((m) => m.calc.category === 'Status' && m.score >= 0);
+  const bossIsBoosted = (bossMon.boosts?.atk ?? 0) >= 2 || (bossMon.boosts?.spa ?? 0) >= 2;
+  const playerCurHp = playerCalcs[0]?.defenderCurHp || 0;
+  // Weak attacks rule (RR 4.1 / Owakeningowl): best damaging move does < 1/3 of player's current HP (and no Protect/Pivot/Status)
+  const bossDmgMoves = bossCalcs.filter((m) => m.category !== 'Status');
+  const allBossMovesImmune = bossDmgMoves.length > 0 && bossDmgMoves.every((m) => m.isImmune);
+  const allBossMovesWeak =
+    bossDmgMoves.length > 0 &&
+    !bossHasProtect &&
+    !bossHasPivot &&
+    !bossHasUsableStatus &&
+    bossDmgMoves.every((m) => m.isImmune || (playerCurHp > 0 ? m.maxDmg * 3 < m.defenderCurHp : m.maxPct < 100 / 3));
 
-  if (validBench.length > 0 && topPlayerMove && !bossCanKOFirst) {
-    // Check absorb immunity teammate
+  if (validBench.length > 0 && topPlayerMove && !bossCanKOFirst && !(bossIsBoosted && !playerThreatensKOFirst)) {
+    // Check absorb immunity teammate in switch-in score order (findings.md Rule 4)
     const absorber = validBench.find((s) => {
-      const ab = s.mon.ability.toLowerCase();
+      const ab = s.mon.ability.toLowerCase().replace(/-/g, ' ');
       const mvType = topPlayerMove.calc.type.toLowerCase();
       return (
-        (mvType === 'fire' && (ab === 'flash fire' || ab === 'well-baked body')) ||
+        (mvType === 'fire' && (ab === 'flash fire' || ab === 'well baked body')) ||
         (mvType === 'water' && (ab === 'water absorb' || ab === 'storm drain' || ab === 'dry skin')) ||
         (mvType === 'electric' && (ab === 'volt absorb' || ab === 'lightning rod' || ab === 'motor drive')) ||
-        (mvType === 'grass' && ab === 'sap sipper')
+        (mvType === 'grass' && ab === 'sap sipper') ||
+        (mvType === 'ground' && ab === 'earth eater')
       );
     });
     if (absorber) hsReasons.push(`Absorb switch → ${absorber.mon.speciesName} (${absorber.mon.ability})`);
   }
-  if (validBench.length > 0 && playerThreatensKOFirst && (bossMon.curHpPct ?? 100) > 20) {
+  if (validBench.length > 0 && !bossCanKOFirst && playerThreatensKOFirst && (bossMon.curHpPct ?? 100) > 20) {
     const safeSwitch = validBench.find((s) => !s.getsOHKOd && (s.resistsAll || s.outspeeds));
     if (safeSwitch) {
       const reason = safeSwitch.resistsAll ? 'resists all' : 'survives & outspeeds/ties';
       hsReasons.push(`Predicted OHKO before moving (HP >20% worth saving) → ${safeSwitch.mon.speciesName} ${reason}`);
     }
   }
-  if (validBench.length > 0 && allBossMovesBad) {
-    hsReasons.push('Only bad moves left (immune or <15% dmg)');
+  if (validBench.length > 0 && !bossCanKOFirst && (allBossMovesImmune || allBossMovesWeak)) {
+    const safeWeakSwitch = validBench.find((s) => !s.getsOHKOd && (s.resistsAll || s.outspeeds));
+    if (safeWeakSwitch || allBossMovesImmune) {
+      hsReasons.push(allBossMovesImmune ? 'All attacking moves blocked/immune' : 'Only weak attacks left (<33% of your HP)');
+    }
   }
-  if (bossMon.status === 'slp' && validBench.length > 0) {
-    hsReasons.push('Asleep (50% switch check)');
+  if (bossMon.status === 'slp' && validBench.length > 0 && !bossMoves.some((m) => ['sleep talk', 'snore', 'rest'].includes(getMoveNameLow(m.calc)))) {
+    hsReasons.push('Asleep (~37% switch check)');
   }
   if (bossMon.ability.toLowerCase() === 'natural cure' && bossMon.status && (bossMon.curHpPct ?? 100) >= 50 && validBench.length > 0) {
     hsReasons.push('Natural Cure (statused ≥50% HP)');
   }
-  if (bossMon.ability.toLowerCase() === 'regenerator' && (bossMon.curHpPct ?? 100) <= 50 && playerThreatensKOFirst && validBench.length > 0) {
+  if (bossMon.ability.toLowerCase() === 'regenerator' && !bossCanKOFirst && (bossMon.curHpPct ?? 100) <= 50 && playerThreatensKOFirst && validBench.length > 0) {
     hsReasons.push('Regenerator (≤50% HP, threatened)');
   }
   const atkDrop = Math.min(bossMon.boosts?.atk ?? 0, bossMon.boosts?.spa ?? 0);
